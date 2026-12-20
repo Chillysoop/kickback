@@ -1,27 +1,37 @@
 # KICKBACK
 
-**Redline Refinery** is a continuous side-scrolling shooter for Windows x64. Cut through the rock, ride a blast into the air and climb through ten patrols to the gunship. Play alone, fly through the course in free practice, or take a squad of up to four PCs online.
+![KICKBACK in orbit at the end of Skyward](Docs/Orbit.png)
 
-[Download the desktop installer](https://github.com/Chillysoop/kickback/releases/latest/download/Install-KICKBACK.exe) · [Kyle's setup and online guide](Docs/Kyle.md) · [Controls](Docs/Controls.md)
+**[Download the Windows installer](https://github.com/Chillysoop/kickback/releases/latest/download/Install-KICKBACK.exe)** · [Windows ZIP](https://github.com/Chillysoop/kickback/releases/latest/download/KICKBACK-Windows.zip) · [Setup and online play](Docs/Kyle.md) · [Controls](Docs/Controls.md)
 
-![The refinery](Docs/Redline.png)
+KICKBACK is a physics-driven shooter for Windows x64. Play solo or bring up to three friends online. Blast a hole through a bridge, launch the squad with a rocket and use shotgun recoil to dodge a volley in midair.
 
-## Play
+## Get started
 
-Run **Install-KICKBACK.exe** once. Open **KICKBACK** on your desktop for future sessions. The shortcut checks [the Windows build selected on main](windows.sha256) each time. Players need neither Git nor Unity. With no connection, the last installed build still opens.
+Run **Install-KICKBACK.exe** once and use the **KICKBACK** desktop shortcut after that. Each launch checks [which Windows build is on main](windows.sha256). The last installed build also works offline. For a manual install, extract the whole ZIP and run `KICKBACK.exe`. Both the installer and game are unsigned. Check that your download comes from **Chillysoop/kickback**.
 
-The installer and game are unsigned. Confirm the download comes from the Chillysoop/kickback repository. [Windows ZIP](https://github.com/Chillysoop/kickback/releases/latest/download/KICKBACK-Windows.zip) is also available for manual installation.
+## Two levels, one run
 
-**A/D** to steer, **Space** to jump, **right mouse** to fly and **left mouse** to fire. Select the rifle, shotgun or launcher with **1–3**. Aim a rocket at your feet for a boost. Touch down to refuel.
+**Start Run** opens Redline Refinery. Push through ten patrols across 360 m of destructible terrain. Steer with **A/D**, jump with **Space**, thrust with **right mouse** and fire with **left mouse**. Switch weapons with **1–3**. To try a rocket jump without incoming fire, choose **Free Practice**.
+
+![The Warden firing a spread across the refinery launch site](Docs/Redline.png)
+
+Down the gunship and the camera starts climbing. **Skyward** also launches level 2 directly from the main menu. Your jetpack now has unlimited fuel. Hold **right mouse** to climb, switch to **Space** to hover and release both to drift down. Stay above the rising bottom edge, clear three aerial patrols and hit the Mothership’s central reactor at 260 m.
 
 ## Online co-op
 
-Select **Online Co-op → Host Game → Copy Invite**. Share privately on your LAN or mesh VPN. Guests paste the invite into **Address or Invite** and select **Join**. You can also use a reachable IP or hostname and the four-digit PIN. Choose **Begin Run** once everyone is in the lobby. [Network setup and troubleshooting](Docs/Kyle.md) covers playing from different locations and version checks.
+Use the same build on **2–4 PCs** connected over a trusted LAN or private mesh VPN. The host needs to be reachable on TCP port 47638.
 
-![Where to host or paste an invite](Docs/Online.png)
+1. The host opens **Online Co-op → Host Room**, chooses **01 Campaign** or **02 Skyward**, then selects **Copy Invite** and shares it privately.
+2. Guests copy the invite, open **Online Co-op** and select **Paste & Join** or press **Ctrl+V**. Manual entry also works with **Host Address**, **PIN** and **Join**.
+3. Each guest selects **Ready**. The host can select **Begin Run** when everyone is ready. Changing the starting level resets guest readiness.
+
+![The Online Co-op panel with invite and manual connection options](Docs/Online.png)
+
+The host runs the session. The prototype has no matchmaking, relay, late join, reconnect, couch co-op or persistent saves. Session traffic is unencrypted. See [Kyle’s setup guide](Docs/Kyle.md) for connection help.
 
 ## Development
 
-Open this repository in Unity 6000.3.27f1 with Windows Build Support, then open [Redline.unity](Assets/Redline.unity) and press Play. The scene builds the 360 m world at runtime. The **Kickback** editor menu runs movement and weapon tests and builds Windows. [Release instructions](Docs/Publishing.md) explain how to update the build that shortcuts use. [Art notes](ArtNotes.md) describe the environment textures.
+Open this repository in Unity **6000.3.27f1** with Windows Build Support, open [Redline.unity](Assets/Redline.unity) and press **Play**. Both levels are built at runtime. The **Kickback** editor menu runs movement and weapon tests and builds Windows.
 
-The current build is a prototype. Online uses a player host and a shared command stream. There is no public matchmaking, hosted relay, reconnect, late join, save system or split-screen play.
+[Kyle’s handoff brief](Docs/Handoff.md) · [Copy the AI prompt](Docs/Kyle-Prompt.md) · [Project layout](Docs/Controls.md#unity-project) · [Fast checks and releases](Docs/Publishing.md) · [Art notes](ArtNotes.md)

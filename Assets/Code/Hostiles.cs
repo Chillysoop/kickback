@@ -71,6 +71,10 @@ namespace Kickback
         public Action<int,Vector2> HurtSlot;
         public int Count => fleet.Count;
         public bool Idling;
+        public void RetireBelow(float cutoff)
+        {
+            for(int i=fleet.Count-1;i>=0;i--)if(fleet[i].p.y<cutoff)fleet.RemoveAt(i);
+        }
 
         enum Model { Scout, Gunner, Bomber }
         sealed class Drone

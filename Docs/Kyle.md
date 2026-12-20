@@ -1,25 +1,32 @@
 # Kyle’s guide to KICKBACK
 
-## Set up the desktop shortcut once
+[Start with the handoff brief](https://github.com/Chillysoop/kickback/blob/main/Docs/Handoff.md) · [Copy the AI prompt](https://github.com/Chillysoop/kickback/blob/main/Docs/Kyle-Prompt.md) · [Current game build](https://github.com/Chillysoop/kickback/releases/latest)
 
-1. On your Windows 10 or 11 x64 PC, [download Install-KICKBACK.exe](https://github.com/Chillysoop/kickback/releases/latest/download/Install-KICKBACK.exe). Use the **Install-KICKBACK.exe** asset under [Releases](https://github.com/Chillysoop/kickback/releases/latest), even if the other person sent you the repository link.
-2. Confirm the repository is **Chillysoop/kickback**. This prototype is unsigned. Run the installer as your normal Windows user. It downloads the game, checks the file against the checksum on main, creates **KICKBACK** on your desktop and starts the game.
-3. Use that shortcut from now on. You can remove the downloaded installer. Leave the installed folder in place. You don’t need Unity, Git, an administrator account or a GitHub account.
+## Install once on Windows x64
 
-The shortcut checks for new Windows builds on **main** each time you open it. Close the game and open the shortcut again to pick up an update. It keeps working offline once a build is installed. If you used the standalone ZIP before, the shortcut can be installed independently. A shortcut to the game EXE inside a ZIP installation won’t check for updates.
+1. [Download Install-KICKBACK.exe](https://github.com/Chillysoop/kickback/releases/latest/download/Install-KICKBACK.exe) from **Chillysoop/kickback**. The installer and game are unsigned. Check the source before opening.
+2. Run it as your regular Windows user. It checks the Windows build on main, verifies the downloaded ZIP, installs the files under `%LOCALAPPDATA%\Kickback`, creates the **KICKBACK** desktop shortcut and launches the game.
+3. Close the game and use **that desktop shortcut** each time. It checks for updates before launch and keeps the last good build for offline play. Both players need the same build. A shortcut to the raw game EXE skips updates.
 
-## Play together
+You can play without installing Git or Unity. Collaborating on the code also requires accepting the GitHub invitation. The [handoff brief](https://github.com/Chillysoop/kickback/blob/main/Docs/Handoff.md) walks you through it.
 
-* Both of you should launch through your desktop shortcuts before joining. The same build must be installed on each PC.
-* The easiest setup across homes is a shared private network that lets the PCs reach one another, such as a private mesh VPN. Use the host PC’s address on that network. On the same LAN, the host can run `ipconfig` and share the IPv4 address of the active adapter privately. An ordinary home LAN address alone won’t connect from another home.
-* One player selects **Online Co-op → Host Game → Copy Invite**. Share the copied text privately with up to three other players. It contains a suggested network address and the four-digit PIN. The game prefers an active Tailscale or ZeroTier adapter, then a LAN address. If it picks the wrong adapter, share the reachable address and PIN manually.
-* Each guest opens **Online Co-op**, pastes into **Address or Invite**, checks that the PIN filled in, then selects **Join**. You can also type an address and PIN separately. The host selects **Begin Run** when everyone is listed and keeps the game open. Every player has a separate view, fuel tank and armour bar. Terrain, enemy defeats, explosions and the boss are shared.
-* Press **Esc** and then **Enter** to leave. If the host leaves, the session ends. Everyone joins in the lobby before a run. For a new player or a lost connection, set up a new lobby.
+## Meet in the squad room
 
-## If it doesn’t connect
+* Connect both PCs to the same trusted LAN or private mesh VPN. If you are in separate homes, make sure the PCs can reach each other on the shared private network first.
+* **Host** opens **Online Co-op → Host Room**. Pick **01 Campaign** for both levels or **02 Skyward** to start the climb. Click **Copy Invite** and share privately. The invite combines a suggested address and a four-digit PIN.
+* **Guests** copy the invite, open **Online Co-op** and press **Ctrl+V** or **Paste & Join**. Check your starting level, then select **Ready**. You can select **Stand Down** to withdraw.
+* **Host** selects **Begin Run** when all guests are ready. Changing the level clears guest votes. The host stays in the game. To exit, press **Esc**, then **Enter**. Leaving as host ends the session for everyone.
 
-Direct connections use **TCP 47638**. Check the PIN, host address and build first. If the connection times out, check that your private network allows inbound connections to the host game on that port. A public address only works if the host is already reachable. There’s no relay or automatic router configuration. The PIN is a lobby code. Session traffic is unencrypted, so use a trusted network with people you know.
+## First flight
 
-If your build fails to update, open `%LOCALAPPDATA%\Kickback\launcher.log` to check the last download. Rerun the installer to restore the shortcut. If Windows has moved your Desktop into OneDrive, look there for the shortcut. To remove the installation, close the game, remove the shortcut and delete `%LOCALAPPDATA%\Kickback`. Earlier builds are stored in the versions folder. The current build’s folder name is in current.txt.
+Start with the rifle. Aim at the ground with the rocket launcher to open a tunnel or launch teammates. Once the gunship falls, you have unlimited fuel. Hold right mouse to climb, hold Space to hover, release both to descend. Stay above the lower edge. Shoot the mothership’s central eye. [Pilot guide](Controls.md)
 
-[Full controls](Controls.md)
+## Troubleshooting
+
+**No connection** — Direct play needs a reachable host on TCP 47638. The invite prefers a Tailscale or ZeroTier address, then LAN, then the computer name. If the wrong adapter was selected, enter the host’s reachable address and PIN manually. The PIN controls admission. Traffic is unencrypted. Use a trusted network. There is no relay or automatic router configuration.
+
+**Someone missed launch** — Create a new room. Late join and reconnect are unavailable.
+
+**Different builds** — Relaunch from the desktop after closing the game. Check `%LOCALAPPDATA%\Kickback\current.txt` against [main’s Windows checksum](https://github.com/Chillysoop/kickback/blob/main/windows.sha256). Read `launcher.log` in the same folder for update errors. A source commit changes the installed game only once a maintainer releases a new build and updates that checksum.
+
+**Missing shortcut** — Rerun the installer. Look on your Windows desktop, including a OneDrive-managed desktop. To uninstall, close the game, remove the shortcut and delete the Kickback folder under LocalAppData.

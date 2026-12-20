@@ -63,6 +63,9 @@ namespace Kickback
             Jumped = false;
             LandSpeed = 0f;
             if (dt <= 0f) return;
+            bool flying=ground.Vertical;
+            float gravity=flying?Mathf.Lerp(23f,12f,Mathf.InverseLerp(48,205,Pos.y)):Gravity;
+            if(flying){Fuel=1;empty=false;}
             moveX = Mathf.Clamp(moveX, -1f, 1f);
             minFloorY = Mathf.Cos(SlopeLimit * Mathf.Deg2Rad);
             skid = Mathf.Max(0f, skid - dt);
@@ -107,7 +110,7 @@ namespace Kickback
                 Grounded = canCut = false;
                 coyote = 0f;
                 Normal = Vector2.up;
-                Fuel = Mathf.Max(0f, Fuel - dt / Mathf.Max(.01f, BurnSeconds));
+                if(!flying)Fuel = Mathf.Max(0f, Fuel - dt / Mathf.Max(.01f, BurnSeconds));
                 empty = Fuel <= 0f;
                 // Brake a fall quickly. Above cruise speed coast under gravity,
                 // rather than truncating jumps and explosive boosts.
@@ -116,8 +119,10 @@ namespace Kickback
             }
             else if (Grounded)
                 Fuel = Mathf.Min(1f, Fuel + dt / Mathf.Max(.01f, RefillSeconds));
+            else if(flying && jumpHeld && !crouch && !canCut)
+                Vel.y = Mathf.MoveTowards(Vel.y,0,dt*44f);
             else
-                Vel.y = Mathf.Max(-FallSpeed, Vel.y - Gravity * (crouch ? 2f : 1f) * dt);
+                Vel.y = Mathf.Max(flying?-17f:-FallSpeed, Vel.y - gravity * (crouch ? 2f : 1f) * dt);
 
             Vel = Vector2.ClampMagnitude(Vel, MaxSpeed);
             var incoming = Vel;

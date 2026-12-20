@@ -20,9 +20,10 @@ namespace Kickback
         Raiders raiders;
         Gunship boss;
         bool bossStarted,menu;
-        int Remaining=>drones.Count+raiders.Count+(boss.Alive?1:0);
+        int Remaining=>drones.Count+raiders.Count+(boss.Alive||mother.Alive?1:0);
         Vector2 Closest(Vector2 p)
         {
+            if(mother.Alive)return mother.Pos;
             if(boss.Alive)return boss.Pos;
             if(raiders.Count==0)return drones.Nearest(p);
             var walker=raiders.Nearest(p);
@@ -54,11 +55,14 @@ namespace Kickback
             pilot=GetComponent<Pilot>();guns=GetComponent<Arsenal>();drones=GetComponent<Hostiles>();
             raiders=gameObject.AddComponent<Raiders>();
             boss=gameObject.AddComponent<Gunship>();
+            mother=gameObject.AddComponent<Mothership>();
             BindGun(guns,motor);
             boss.HurtPlayer=raiders.HurtPlayer=drones.HurtPlayer=Damage;
             raiders.Death=drones.Death=p=>{levelKills++; flash=.15f;};
             boss.Death=p=>{levelKills++;flash=.3f;guns.Wreck(p);};
             boss.Detonated=p=>guns.ImpactSound(p);
+            mother.HurtPlayer=Damage;mother.Detonated=p=>guns.ImpactSound(p);
+            mother.Death=p=>{levelKills++;flightWon=complete=true;flash=.55f;guns.Wreck(p);};
             SetupHud();
             SetupQA();
             if(testing) Begin(false); else ShowMenu(false);
@@ -69,11 +73,13 @@ namespace Kickback
             arm.PropDistance=(p,d,l,r)=>{
                 float t=drones.PropDistance(p,d,yard.Query(p,d,l,r),r);
                 t=raiders.PropDistance(p,d,t,r);
+                if(ascent)return mother.Alive?mother.PropDistance(p,d,t,r):t;
                 return boss.Alive?boss.PropDistance(p,d,t,r):t;
             };
             arm.Impact=(p,r)=>{
                 drones.Impact(p,r);raiders.Impact(p,r);
                 if(boss.Alive)boss.Impact(p,r);
+                if(mother.Alive)mother.Impact(p,r);
                 yard.Strike(p,r,player,arm);
             };
         }
@@ -81,7 +87,7 @@ namespace Kickback
         {
             net?.Dispose();
             Cursor.visible=true;Cursor.lockState=CursorLockMode.None;AudioListener.pause=false;
-            FreeShiftMenu();ground?.Dispose();yard?.Dispose();Art.Dispose();
+            FreeHud();FreeShiftMenu();(refinery??ground)?.Dispose();tower?.Dispose();skyArt?.Dispose();yard?.Dispose();Art.Dispose();
         }
         void ShowMenu(bool restore=true)
         {
@@ -100,6 +106,7 @@ namespace Kickback
         {
             if(selection==2){Application.Quit();return;}
             if(selection==3){lobby=true;netError="";return;}
+            if(selection==4){practice=false;Launch(false);return;}
             practice=selection==1;
             Begin(false);
         }
@@ -118,6 +125,12 @@ namespace Kickback
         }
         void Begin(bool restore=true)
         {
+            if(ascent)
+            {
+                ascent=false;skyArt.Hide();ground=refinery;yard.Ascend(ground);
+                eye.rect=new Rect(0,0,1,1);
+            }
+            flightWon=false;mother.Clear();takeoff=0;
             menu=false;started=false;brake=false;bossStarted=false;SetPause(false);
             if(restore) {ground.Reset();yard.Restore();}
             ground.Limit=Ground.Length;
@@ -157,7 +170,8 @@ namespace Kickback
         }
         void Progress()
         {
-            if(practice||complete)return;
+            if(practice||ascent)return;
+            if(complete){if((takeoff-=Tick)<=0)Launch(true);return;}
             if(!ready && Remaining==0)
             {
                 if(wave==Layout.Waves.Length-1&&!bossStarted)
@@ -173,8 +187,8 @@ namespace Kickback
                 if(online) foreach(var member in team)if(member!=null)member.hp=Min(6,member.hp+2);
                 if(wave==Layout.Waves.Length-1)
                 {
-                    complete=true;
-                    Notice("REFINERY CLEAR    /    "+levelKills+" DOWN",5);
+                    complete=true;takeoff=2.1f;
+                    Notice("CLEAR    /    LIFT OFF",2);
                 }
                 else Notice("CLEAR     >>     PUSH RIGHT");
             }
@@ -189,6 +203,7 @@ namespace Kickback
         }
         void Damage(Vector2 incoming)
         {
+            if(ascent){FlightHit(0,incoming);return;}
             if(immune>0||practice||complete||!started)return;
             immune=.86f;hit=.28f;health--;
             motor.Kick(incoming*3.7f+V(0,1.9f));
@@ -208,6 +223,16 @@ namespace Kickback
         }
         void CameraStep(float dt)
         {
+            if(ascent)
+            {
+                float fit=(float)Screen.width/Max(1,Screen.height)*9/16;
+                float w=Min(1,1/fit), h=Min(1,fit);
+                eye.rect=new Rect((1-w)*.5f,(1-h)*.5f,w,h);
+                cam=V(342,altitude+7);view=V(36,20.25f);
+                eye.orthographicSize=10.125f;
+                eye.transform.position=new Vector3(cam.x,cam.y,-10);
+                return;
+            }
             float ratio=eye.aspect;
             float height=Clamp(36/ratio,18,23.4f);
             if(boss.Alive)
@@ -240,6 +265,7 @@ namespace Kickback
 
         void Update()
         {
+            if(quick){QuickFrame();return;}
             if(testing){TrialFrame();return;}
             if(GetKeyDown(F11))Screen.fullScreen=!Screen.fullScreen;
             if(GetKeyDown(F12))ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(Application.persistentDataPath,"Kickback-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".png"));
@@ -249,9 +275,9 @@ namespace Kickback
             if(GetKeyDown(Escape)||GetKeyDown(F1))SetPause(!paused);
             if(GetKeyDown(F3))stats=!stats;
             if(GetKeyDown(F4)){practice=!practice;Begin();Notice(practice?"FREE PRACTICE":"COMBAT RUN");}
-            if(GetKeyDown(R))Begin();
+            if(GetKeyDown(R))RestartLevel();
             if(paused)return;
-            if(GetKeyDown(T))Return("CHECKPOINT");
+            if(GetKeyDown(T)&&!ascent)Return("CHECKPOINT");
             if(GetKeyDown(Alpha1))guns.Weapon=0;
             if(GetKeyDown(Alpha2))guns.Weapon=1;
             if(GetKeyDown(Alpha3))guns.Weapon=2;
@@ -285,6 +311,12 @@ namespace Kickback
         }
         void Simulate(float axis,bool jump,bool hold,bool thrust,bool drop,bool shoot)
         {
+            if(ascent)
+            {
+                singleInput[0]=new Command{Axis=axis,JumpPressed=jump,JumpHeld=hold,Jet=thrust,Brake=drop,
+                    Aim=aim,Weapon=guns.Weapon,Fire=shoot};
+                FlightTick(singleInput,true);return;
+            }
             previous=motor.Pos;
             simTime+=Tick;hit=Max(0,hit-Tick);flash=Max(0,flash-Tick);
             immune-=Tick;clock-=Tick;
@@ -310,8 +342,9 @@ namespace Kickback
                 Vector2 target=(Vector2)eye.ScreenToWorldPoint(reticle)-renderPos-V(0,.12f);
                 if(target.sqrMagnitude>.001f)aim=target.normalized;
             }
-            pilot.Pose(motor,renderPos,aim,guns.Weapon,guns.Flash,brake,simTime,dt);
+            pilot.Pose(motor,ascent&&flightLost?V(0,0):renderPos,aim,guns.Weapon,guns.Flash,brake,simTime,dt);
             yard.Render(eye.transform.position,view,simTime,motor,!menu&&Remaining>0&&ground.Limit<Ground.Length);
+            if(ascent)skyArt.Render(altitude,simTime);
         }
     }
 }

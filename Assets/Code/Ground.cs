@@ -11,34 +11,79 @@ namespace Kickback
     {
         public const int Length=360, Bottom=-14, Top=30, Rate=16;
         public const float Bed=-12f, H=1f/Rate;
-        const int W=Length*Rate+1, N=(Top-Bottom)*Rate+1;
+        readonly int W,N,left,ceiling,Columns;
+        public bool Vertical {get;}
         const float Band=1.32f;
-        const int Tile=128, Columns=(W+Tile-1)/Tile, Rows=(N+Tile-1)/Tile;
-        readonly float[] raw=new float[W*N], field=new float[W*N], original=new float[W*N];
-        readonly bool[] dirty=new bool[Columns*Rows];
+        const int Tile=128;
+        readonly float[] raw,field,original;
+        readonly bool[] dirty;
         readonly float[] block=new float[Tile*Tile];
         Texture2D stamp, map;
         bool touched;
         public float Limit=Length;
         public int Revision {get;private set;}
         public int CutHistory {get;private set;}
-        public Ground()
+        public Ground(bool vertical=false)
         {
+            Vertical=vertical;
+            left=vertical?324:0;ceiling=vertical?282:Top;
+            W=(Length-left)*Rate+1;N=(ceiling-Bottom)*Rate+1;
+            Columns=(W+Tile-1)/Tile;
+            dirty=new bool[Columns*((N+Tile-1)/Tile)];
+            raw=new float[W*N];field=new float[W*N];original=new float[W*N];
             Array.Fill(raw, 4f);
             Layout.Build(this);
+            if(vertical)SkyRoute.Build(this);
             Array.Copy(raw,original,raw.Length);
             Restore(0,0,W-1,N-1);
+        }
+
+        // Preserve the destroyed launch site when switching from the long
+        // horizontal field to the narrow vertical one, without a giant square map.
+        public void LaunchFrom(Ground source)
+        {
+            if(Revision!=0||hasLaunchSite)
+            {
+                Array.Copy(original,raw,raw.Length);
+                Restore(0,0,W-1,N-1);
+                Revision=CutHistory=0;hasLaunchSite=false;
+                if(source==null&&map)UploadAll();
+            }
+            if(source==null)return;
+            for(int j=0;j<(12-Bottom)*Rate;j++)
+                Array.Copy(source.raw, j*source.W+left*Rate, raw,j*W,W);
+            Restore(0,0,W-1,(14-Bottom)*Rate);
+            hasLaunchSite=true;
+            if(map)UploadAll();
+        }
+        bool hasLaunchSite;
+
+        // Angle-warped ellipses for jagged ledges and fragmented meteors.
+        internal void Boulder(float x,float y,float rx,float ry,float slope=0)
+        {
+            float span=rx*1.23f, high=ry*1.23f+Abs(slope*span);
+            int minX=Max(0,FloorToInt((x-left-span-1)*Rate)),maxX=Min(W-1,CeilToInt((x-left+span+1)*Rate));
+            int minY=Max(0,FloorToInt((y-Bottom-high-1)*Rate)),maxY=Min(N-1,CeilToInt((y-Bottom+high+1)*Rate));
+            for(int i=minX;i<=maxX;i++)
+            for(int j=minY;j<=maxY;j++)
+            {
+                float dx=left+i*H-x;
+                float u=dx/rx,v=(Bottom+j*H-y-dx*slope)/ry;
+                float a=Atan2(v,u), noise=.078f*Cos(5*a+y)+.044f*Sin(8*a+x)+.021f*Cos(13*a-y);
+                int k=j*W+i;
+                raw[k]=Min(raw[k],(Sqrt(u*u+v*v)-1+noise)*Min(rx,ry));
+            }
         }
 
         // x,y control points on a shared smooth profile. Courses with an underside
         // have a tapered, naturally broken lower contour.
         internal void Ridge(float thick, params float[] knots)
         {
-            int a=Max(0,FloorToInt(knots[0]*Rate)-24), b=Min(W-1,CeilToInt(knots[^2]*Rate)+24);
+            int a=Max(0,FloorToInt((knots[0]-left)*Rate)-24), b=Min(W-1,CeilToInt((knots[^2]-left)*Rate)+24);
             int k=0;
             for(int i=a;i<=b;i++)
             {
-                float x=i*H;
+                float x=left+i*H;
                 while(k<knots.Length-4 && x>knots[k+2]) k+=2;
                 float t=InverseLerp(knots[k],knots[k+2],x);
                 float y=Lerp(knots[k+1],knots[k+3],t*t*(3f-2f*t));
@@ -62,6 +107,8 @@ namespace Kickback
 
         public void Reset()
         {
+            if(Revision==0&&!hasLaunchSite)return;
+            hasLaunchSite=false;
             Array.Copy(original,raw,raw.Length);
             Restore(0,0,W-1,N-1);
             if(map) UploadAll();
@@ -69,7 +116,7 @@ namespace Kickback
         }
         public void Cut(Vector2 center,float radius)
         {
-            float x=center.x*Rate,y=(center.y-Bottom)*Rate,r=radius*Rate;
+            float x=(center.x-left)*Rate,y=(center.y-Bottom)*Rate,r=radius*Rate;
             int x0=Max(0,FloorToInt(x-r)-2), x1=Min(W-1,CeilToInt(x+r)+2);
             int y0=Max(0,FloorToInt(y-r)-2), y1=Min(N-1,CeilToInt(y+r)+2);
             bool changed=false;
@@ -137,9 +184,9 @@ namespace Kickback
 
         public float Distance(Vector2 p)
         {
-            float bounds=Min(Min(p.x,Limit-p.x),Min(p.y-Bed,Top-p.y));
+            float bounds=Min(Min(p.x-left,Limit-p.x),Min(p.y-Bed,ceiling-p.y));
             if(bounds<=0) return bounds;
-            float sx=p.x*Rate, sy=(p.y-Bottom)*Rate;
+            float sx=(p.x-left)*Rate, sy=(p.y-Bottom)*Rate;
             int x=Min((int)sx,W-2),y=Min((int)sy,N-2),k=y*W+x;
             float t=sx-x;
             float a=field[k]+(field[k+1]-field[k])*t;

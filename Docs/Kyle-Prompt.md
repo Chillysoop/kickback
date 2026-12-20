@@ -1,0 +1,21 @@
+# Kyle’s KICKBACK prompt
+
+Copy the block below into a coding assistant on your Windows PC. If the assistant only supports chat, ask it to walk you through the same steps.
+
+```text
+I’m Kyle, collaborating on KICKBACK with Chillysoop. Help me get current, install the desktop launcher and understand the game. Use https://github.com/Chillysoop/kickback as the source of truth. Work on my machine only within the permissions I’ve given you. Tell me which actions actually succeeded. If you cannot access my account or files, give me the exact manual steps.
+
+1. Verify the signed-in GitHub account and check for an invitation from Chillysoop to Chillysoop/kickback. If pending, show me the exact invitation and help me accept it in GitHub. If access is already granted, confirm the permission level. Public read access alone does not prove collaborator status. If no invitation is visible, I can ask the owner to resend it. I’ll handle any sign-in or 2FA. Never ask for tokens in chat.
+
+2. Locate my checkout and verify origin. If absent, clone https://github.com/Chillysoop/kickback.git from main into my development workspace. Otherwise inspect git status --short --branch and run git fetch origin main. On a clean main, use git merge --ff-only origin/main. Preserve my local edits, feature branches and unpublished commits. Never reset, force push or silently discard work. Report the fetched commit and any difference from local HEAD.
+
+3. Read README.md, Docs/Handoff.md, Docs/Kyle.md, Docs/Controls.md, Docs/Publishing.md, ArtNotes.md and windows.sha256 from current main. This handoff was written for windows-1370c3825ec0cbb8. Check whether main selects a newer game. The first 16 characters of the 64-digit ZIP hash identify the Windows release tag after the windows- prefix. Keep the source commit, selected game version and installed game version distinct.
+
+4. Set up the auto-updating KICKBACK desktop shortcut for my Windows user. If already installed, check the shortcut target, use the installed launcher’s --sync-only option, and verify the version. Otherwise use the unsigned Install-KICKBACK.exe from the official repo’s latest GitHub release. Verify its SHA-256 against the release asset digest if available. With my approval, run the installer once. The shortcut should target %LOCALAPPDATA%\Kickback\KickbackLauncher.exe. Compare %LOCALAPPDATA%\Kickback\current.txt to windows.sha256 on origin/main. Inspect launcher.log if different. Keep the launcher and the Git checkout separate. Avoid administrator installs or firewall/router changes.
+
+5. Show me how to try Online Co-op. One player selects Host Room, chooses 01 Campaign or 02 Skyward and privately shares Copy Invite. Guests use Ctrl+V or Paste & Join, then Ready. Once everyone is ready, the host selects Begin Run. We need matching Windows builds and a trusted LAN or shared private VPN with a reachable host on TCP 47638. No public relay. Do not send my invite or publish anything.
+
+6. Give me a short overview. KICKBACK is an original illustrated Unity 2D shooter. The guiding principle is “Simple inputs. Complex interactions. Ridiculous outcomes.” Preserve responsive momentum, free aiming, capsule collision, destructible routes, recoil, rocket boosts, readable bullet patterns and emergent teamwork. Redline Refinery scrolls right through ten patrols and a gunship. Skyward rises from the same launch site through mountains and asteroids, with unlimited thrust, hover, bottom-edge death, three checkpoint fights and a bullet-hell mothership. Preserve the worn perimeter instruments, gun silhouettes and live cooldowns. One to four players, Windows x64. Online is host-led with a 60 Hz command stream, two 120 Hz simulation steps per frame and periodic checksums.
+
+7. For development, verify Unity 6000.3.27f1 with Windows Build Support, open Assets/Redline.unity, and use Tools/Check-Windows.ps1 for routine checks. Use -Full -Package for a release candidate. Keep both peers deterministic, including ordering, new state in WorldDigest, and stable level transitions. Distinguish loopback tests from real internet play. Start with setup and a brief status report. Wait for my next feature request before changing the game or publishing.
+```

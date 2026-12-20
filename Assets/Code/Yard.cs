@@ -8,9 +8,11 @@ namespace Kickback
     // Scenery is on the far side of the playable plane, except for red drums.
     public sealed class Yard
     {
-        readonly Ground g;
+        Ground g;
         readonly Material atlas, canyon,back;
         readonly Transform sky;
+        readonly MeshRenderer rock;
+        public void Ascend(Ground next){g=next;rock.enabled=!next.Vertical;}
         readonly Lines foreground=new("Beacons",11), steel=new("Pipework",3);
         readonly List<Prop> gear=new();
         readonly List<Prop> drums=new();
@@ -37,7 +39,7 @@ namespace Kickback
             sky=Sprite("Gas works",-20,back,new Rect(0,0,1,1),1,1).transform;
             canyon=new Material(Resources.Load<Shader>("Canyon")){mainTexture=Resources.Load<Texture2D>("Strata")};
             canyon.SetTexture("_Map",g.CreateTexture());
-            var rock=Sprite("Redline",6,canyon,new Rect(0,0,1,1),Ground.Length,Ground.Top-Ground.Bottom);
+            rock=Sprite("Redline",6,canyon,new Rect(0,0,1,1),Ground.Length,Ground.Top-Ground.Bottom);
             rock.transform.position=V(Ground.Length*.5f,Ground.Bottom);
             atlas=Material(Resources.Load<Texture2D>("Works"));
             // Lift stations, cargo and fuel drums along the refinery.

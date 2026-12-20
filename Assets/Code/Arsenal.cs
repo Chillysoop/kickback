@@ -26,6 +26,7 @@ namespace Kickback
         public int RocketCount => rocketCount;
         public float Cycle => Period[Weapon];
         public float Cooldown => waits[Weapon];
+        public float Ready(int slot)=>Mathf.Clamp01(1-waits[slot]/Period[slot]);
         public Action<Vector2, float> Impact;
         public Motor[] Squad;
         public void MatchTuning(Arsenal source)

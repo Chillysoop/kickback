@@ -12,7 +12,7 @@ namespace Kickback
         bool testing;
         string folder;
         int step;
-        bool linkTest,testingHost,wholeCourse;
+        bool linkTest,testingHost,wholeCourse,skyTest,quick;
         int expectedMask;
         float joinAt;
         string testPin;
@@ -23,6 +23,7 @@ namespace Kickback
             linkTest=testingHost||Array.IndexOf(args,"-testGuest")>=0;
             if(!linkTest)return;
             wholeCourse=Array.IndexOf(args,"-testCourse")>=0;
+            skyTest=Array.IndexOf(args,"-testSkyward")>=0;
             testPin=Environment.GetEnvironmentVariable("KICKBACK_TEST_PIN");
             if(string.IsNullOrEmpty(testPin)){Application.Quit(4);return;}
             expectedMask=Environment.GetEnvironmentVariable("KICKBACK_TEST_FOUR")=="yes"?15:3;
@@ -31,7 +32,8 @@ namespace Kickback
             if(testingHost)
             {
                 net=new SquadNet{ BuildId=Application.buildGUID,Pin=testPin };
-                net.HostLoopback();Application.runInBackground=true;
+                net.HostLoopback();if(skyTest)net.SetSkyward(true);
+                Application.runInBackground=true;
                 Debug.Log("Link test waiting");
             }
             else if(ParseInvite("127.0.0.1#"+testPin)) JoinRoom(roomAddress,roomPin);
@@ -40,7 +42,8 @@ namespace Kickback
         void DriveConnection()
         {
             if(Time.realtimeSinceStartup>(wholeCourse?180:48)){Debug.LogError("Link timeout");Application.Quit(5);return;}
-            if(!online&&testingHost&&net!=null&&net.Mask==expectedMask)
+            if(!online&&!testingHost&&net!=null&&net.Connected&&!net.Started&&!net.Ready)net.SetReady(true);
+            if(!online&&testingHost&&net!=null&&net.Mask==expectedMask&&net.CanStart)
             {
                 if(joinAt==0)joinAt=Time.realtimeSinceStartup+.35f;
                 if(Time.realtimeSinceStartup>joinAt)StartRoom();
@@ -49,6 +52,7 @@ namespace Kickback
         Command TestCommand()
         {
             var p=motor.Pos;
+            if(ascent)return FlightBot(net.Self);
             if(wholeCourse)
             {
                 var target=Remaining>0?Closest(p):V(p.x+10,5);
@@ -67,14 +71,19 @@ namespace Kickback
         {
             if(wholeCourse)
             {
-                if(frameIndex%600==0 || complete && joinAt>=0)
-                    Debug.Log("RUN "+frameIndex+" "+levelKills+" "+complete+" "+WorldDigest().ToString("X8")+" "+net.Mask);
-                if(complete && joinAt>=0)joinAt=-frameIndex;
-                if(complete && frameIndex+joinAt>(testingHost?100:35))Application.Quit();
+                if(joinAt>=0 && (frameIndex%600==0||flightWon))
+                    Debug.Log("RUN "+frameIndex+" "+levelKills+" "+flightWon+" "+WorldDigest().ToString("X8")+" "+net.Mask);
+                if(flightWon && joinAt>=0)joinAt=-frameIndex;
+                if(flightWon && frameIndex+joinAt>(testingHost?100:35))Application.Quit();
                 return;
             }
             // Exercise a separate encounter without spending several minutes in transit.
-            if(frameIndex==239)
+            if(frameIndex==239&&skyTest)
+            {
+                if(!ascent)throw new Exception("Wrong co-op starting level");
+                leg=4;StartLeg();Snap();
+            }
+            if(frameIndex==239&&!skyTest)
             {
                 drones.Clear();raiders.Clear();
                 wave=Layout.Waves.Length-1;
@@ -92,6 +101,7 @@ namespace Kickback
             {
                 string s="SYNC "+frameIndex+" "+net.Mask+" "+ground.Revision+" "+levelKills+" "+Remaining+" "+WorldDigest().ToString("X8");
                 if(boss.Alive)s+=" boss "+boss.Health01.ToString("F4")+" "+boss.Pos.ToString("F4");
+                if(mother.Alive)s+=" mothership "+mother.Health01.ToString("F4")+" "+mother.Pos.ToString("F4");
                 foreach(var p in team)if(p!=null)s+=" "+p.hp+" "+p.body.Pos.ToString("F4");
                 Debug.Log(s);
             }
@@ -101,7 +111,9 @@ namespace Kickback
         void SetupQA()
         {
             var a=Environment.GetCommandLineArgs();
-            testing=Array.IndexOf(a,"-rangeCheck")>=0;
+            quick=Array.IndexOf(a,"-quickCheck")>=0;
+            testing=quick||Array.IndexOf(a,"-rangeCheck")>=0;
+            if(Array.IndexOf(a,"-skyPreview")>=0)StartCoroutine(SkyPreview());
             if(Array.IndexOf(a,"-firstFrame")>=0)StartCoroutine(Preview());
             if(Array.IndexOf(a,"-firstLobby")>=0){lobby=true;StartCoroutine(Preview());}
             if(!testing)return;

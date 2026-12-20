@@ -13,13 +13,16 @@ namespace Kickback
     {
         public static void Prepare()
         {
-            foreach(string name in new[]{"Works","Horizon","Strata"})
+            foreach(string name in new[]{"Works","Horizon","Strata","Vista"})
             {
                 var t=(TextureImporter)AssetImporter.GetAtPath("Assets/Resources/"+name+".png");
+                var wrap=name=="Works"||name=="Vista"?TextureWrapMode.Clamp:TextureWrapMode.Mirror;
+                if(t.npotScale==TextureImporterNPOTScale.None && t.textureCompression==TextureImporterCompression.Uncompressed &&
+                    t.alphaIsTransparency==(name=="Works") && t.wrapMode==wrap && t.mipmapEnabled)continue;
                 t.npotScale=TextureImporterNPOTScale.None;
                 t.textureCompression=TextureImporterCompression.Uncompressed;
                 t.alphaIsTransparency=name=="Works";
-                t.wrapMode=name=="Works"?TextureWrapMode.Clamp:TextureWrapMode.Mirror;
+                t.wrapMode=wrap;
                 t.mipmapEnabled=true;
                 t.SaveAndReimport();
             }

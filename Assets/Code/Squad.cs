@@ -23,6 +23,7 @@ namespace Kickback
             public Pilot art;
             public Vector2 prev,dir=Vector2.right;
             public float guard;
+            public float down;
             public int hp=6;
             public bool braking;
         }
@@ -47,7 +48,7 @@ namespace Kickback
         }
         void StartRoom()
         {
-            if(net!=null&&net.IsHost&&net.Mask!=1)net.StartRound();
+            if(net!=null&&net.CanStart)net.StartRound();
         }
         void LeaveRoom()
         {
@@ -58,7 +59,7 @@ namespace Kickback
             if(solo!=null)
             {
                 for(int i=0;i<4;i++)Drop(i);
-                boss.Targets=drones.Targets=raiders.Targets=null;
+                mother.Targets=boss.Targets=drones.Targets=raiders.Targets=null;
                 guns.Squad=null;
                 motor=solo;solo=null;BindGun(guns,motor);pilot.SetSlot(0);
                 ShowMenu();
@@ -97,13 +98,15 @@ namespace Kickback
                 targets[i]=member.body;
                 BindGun(member.arm,member.body);
             }
-            drones.Targets=raiders.Targets=boss.Targets=targets;
-            drones.HurtSlot=raiders.HurtSlot=boss.HurtSlot=DamageSlot;
+            mother.Targets=drones.Targets=raiders.Targets=boss.Targets=targets;
+            mother.HurtSlot=drones.HurtSlot=raiders.HurtSlot=boss.HurtSlot=DamageSlot;
+            if(net.Skyward){Launch(false);return;}
             Snap();
             Notice("SQUAD ONLINE    /    P"+(net.Self+1));
         }
         void DamageSlot(int index,Vector2 incoming)
         {
+            if(ascent){FlightHit(index,incoming);return;}
             var player=team[index];
             if(player==null||player.guard>0||complete)return;
             player.guard=.86f;
@@ -170,12 +173,14 @@ namespace Kickback
                 sendTimer=Max(0,sendTimer)+step;
                 if(!net.IsHost)sendTimer=step*.65f;
             }
+            // Only loopback automation runs faster than real time.
+            if(linkTest&&net.IsHost)lag+=dt*(wholeCourse?2:1);
             int budget=20;
             while(budget-->0 && (net.IsHost?lag>=step:net.Pending>0))
             {
                 if(!net.Next(out var frame))break;
                 for(int i=0;i<4;i++)
-                    if(targets[i]!=null&&(net.Mask&(1<<i))==0)Drop(i);
+                    if(team[i]!=null&&(net.Mask&(1<<i))==0)Drop(i);
                 TeamTick(frame,true);TeamTick(frame,false);
                 frameIndex++;
                 net.CheckState(frameIndex,frameIndex%60==0?WorldDigest():0);
@@ -192,7 +197,7 @@ namespace Kickback
             {
                 var p=team[i];
                 if(p==null||i==net.Self)continue;
-                p.art.Pose(p.body,Vector2.Lerp(p.prev,p.body.Pos,display),p.dir,p.arm.Weapon,p.arm.Flash,p.braking,simTime,dt);
+                p.art.Pose(p.body,p.down>0?V(0,0):Vector2.Lerp(p.prev,p.body.Pos,display),p.dir,p.arm.Weapon,p.arm.Flash,p.braking,simTime,dt);
             }
             Present(dt);
             lag=carry;
@@ -206,10 +211,11 @@ namespace Kickback
             void Pair(Vector2 p){Scalar(p.x);Scalar(p.y);}
             Add(wave);Add(levelKills);Add(Remaining);Add(ground.Revision);Add(ground.CutHistory);
             Pair(checkpoint);Scalar(boss.Health01);if(boss.Alive)Pair(boss.Pos);
+            if(ascent){Scalar(altitude);Add(leg);Add(flightWave);Scalar(launchDelay);Scalar(mother.Health01);if(mother.Alive)Pair(mother.Pos);}
             for(int i=0;i<4;i++)
             {
                 var p=team[i];if(p==null)continue;
-                Add(i);Add(p.hp);Scalar(p.guard);Pair(p.body.Pos);Pair(p.body.Vel);Scalar(p.body.Fuel);
+                Add(i);Add(p.hp);Scalar(p.guard);Scalar(p.down);Pair(p.body.Pos);Pair(p.body.Vel);Scalar(p.body.Fuel);
                 Add(p.arm.Weapon);Scalar(p.arm.Cooldown);Add(p.arm.RocketCount);
                 if(Remaining>0)Pair(Closest(p.body.Pos));
             }
@@ -217,6 +223,7 @@ namespace Kickback
         }
         void TeamTick(Command[] frame,bool first)
         {
+            if(ascent){FlightTick(frame,first);return;}
             simTime+=Tick;hit=Max(0,hit-Tick);flash=Max(0,flash-Tick);clock-=Tick;helpTime-=Tick;
             for(int i=0;i<4;i++)
             {
@@ -242,18 +249,19 @@ namespace Kickback
         void SquadHud()
         {
             if(Event.current.type!=EventType.Repaint)return;
-            float y=sh-134;
+            float y=sh-113;
             for(int i=0;i<4;i++)
             {
                 var p=team[i];if(p==null||i==net.Self)continue;
                 var c=SlotTint(i);
-                Box(20,y,132,26,ink);Label(30,y+13,"P"+(i+1),16,c,strong);
-                for(int j=0;j<6;j++)Box(62+j*14,y+8,11,10,j<p.hp?c:coal);
+                SquadUnit(y,i,p.hp);
                 y-=29;
+                if(p.down>0)continue;
                 var q=eye.WorldToViewportPoint(p.body.Pos);
                 if(q.x<0||q.x>1||q.y<0||q.y>1)
                 {
                     var x=Clamp(q.x*sw,26,sw-26);var v=Clamp((1-q.y)*sh,95,sh-113);
+                    if(Abs(v-sh*.5f)<121)x=Max(x,158);
                     Round(x,v,16,ink);Label(x,v,"P"+(i+1),16,c,strong,true);
                 }
             }

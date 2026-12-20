@@ -1,57 +1,58 @@
-# Publishing a Windows build
+# Windows checks and releases
 
-The desktop launcher reads the lowercase SHA-256 in `windows.sha256` on **main**. It uses the first 16 hexadecimal characters to locate a release tagged `windows-<prefix>`, verifies the entire archive before extracting, and switches builds only after the files are present. Source-only commits don’t change the game on players’ computers.
+Run these commands in PowerShell from the repository root. The checker expects Unity **6000.3.27f1** with Windows Build Support. Close the editor for this checkout before a batch build. `-Unity` accepts a custom path to Unity.exe. The scripts use the Windows .NET Framework compiler, tar.exe and Git. Publishing via the example below also uses the GitHub CLI.
 
-## Maintainer workflow
-
-1. Commit the tested Unity source on main. In the editor, choose **Kickback → Build Windows**. This runs the physics and weapon checks first. Keep the player output in Build.
-2. In PowerShell at the repository root, run the following. Use a fresh staging folder for each version.
+## Routine change
 
 ```powershell
-$dest = Join-Path $PWD ("Build\release-" + (Get-Date -Format yyyyMMdd-HHmmss))
-.\Tools\Package-Windows.ps1 -Output $dest
-.\Tools\Build-Launcher.ps1 -Output $dest
-$hash = (Get-Content "$dest\windows.sha256" -Raw).Trim()
+.\Tools\Check-Windows.ps1
+```
+
+The first invocation builds once using Unity’s incremental build cache and runs the editor physics and weapon tests. On later runs the script hashes Assets, Packages, ProjectSettings and the Windows player files and compares the editor path. A match skips Unity entirely. A changed input or player triggers a new build. Use `-Rebuild` after changing editor modules or when investigating a bad cache. Keep the source unchanged during a build.
+
+The quick path runs a render-independent smoke test alongside two real Windows players using a loopback-only lobby. It checks the level transition, crater transfer, unlimited thrust, falling death, relaunch, flight through the upper route, both bosses and seven matched Skyward network checkpoints. An error, missing result or disagreement fails the run. Logs live in `Build/checks-*`. Local timing for the Skyward release was 9.7 seconds on a warm cache. Actual times depend on hardware and editor state.
+
+* For documentation-only edits, inspect links and use `git diff --check`. Leave the Windows pin unchanged.
+* For a player already built elsewhere run `.\Tools\Check-Windows.ps1 -SkipBuild -GamePath 'C:\path\to\player'`. This explicitly trusts the chosen build. It cannot establish that it matches current source.
+* For an interactive change, play the affected section. In solo, use **Skyward** or **Free Practice** to skip the rest. **F12** captures the HUD. Check the room before distributing any networking change.
+
+## Release candidate
+
+```powershell
+.\Tools\Check-Windows.ps1 -Full -Package
+```
+
+This reuses the same validated build if possible. It packages a clean copy, removes the local CodeView path, compiles the launcher, verifies the archive checksum, then runs the smoke check, screenshot course and four-player campaign concurrently on the staged player. It checks that all four record identical RUN results through victory, including the final mask of 15. It runs the scripted network simulation faster than real time. Timing on the Skyward release was 71 seconds with a cached build. These checks use one PC. Test the actual connection between homes separately.
+
+The final output prints the verified directory under `Build/release-*`. Keep the exact ZIP you tested. Repacking it can change the hash. Don’t commit generated builds, caches, test logs or private invites. If the project changed during testing, rerun the command before publishing.
+
+## Publish the tested files
+
+First review and push the exact tested source to main with the owner’s authorization. Leave the current `windows.sha256` in place until the new assets are available. In a clean checkout of that commit, set `$dest` to the verified folder printed above.
+
+```powershell
+$dest = Read-Host 'Verified release directory'
+$zip = Join-Path $dest 'KICKBACK-Windows.zip'
+$installer = Join-Path $dest 'Install-KICKBACK.exe'
+$hash = (Get-Content (Join-Path $dest 'windows.sha256') -Raw).Trim()
+if ($hash -ne (Get-FileHash $zip -Algorithm SHA256).Hash) { throw 'ZIP changed' }
 $tag = 'windows-' + $hash.Substring(0,16)
-```
-
-3. Play the staged KICKBACK build. Running it with `-rangeCheck` exercises the course and boss. Test the lobby using two copies from that same build.
-4. Publish **KICKBACK-Windows.zip** and **Install-KICKBACK.exe** under that new tag using GitHub Releases. With a signed-in GitHub CLI and the tested commit already pushed, you can run this from the same shell.
-
-```powershell
-gh release create $tag "$dest\KICKBACK-Windows.zip" "$dest\Install-KICKBACK.exe" --target (git rev-parse HEAD) --title "KICKBACK $tag" --generate-notes --latest
-```
-
-5. Confirm that both assets are downloadable. Copy the new pin and commit it to main.
-
-```powershell
-Copy-Item -LiteralPath "$dest\windows.sha256" -Destination .\windows.sha256
+git fetch origin main
+if ($LASTEXITCODE -or (git branch --show-current) -ne 'main' -or (git status --porcelain) -or (git rev-parse HEAD) -ne (git rev-parse origin/main)) { throw 'Check main first' }
+gh release create $tag $zip $installer --repo Chillysoop/kickback --target (git rev-parse HEAD) --title "KICKBACK $tag" --generate-notes --latest
+if ($LASTEXITCODE) { throw 'Release failed' }
+$published = gh api "repos/Chillysoop/kickback/releases/tags/$tag" | ConvertFrom-Json
+foreach ($file in $zip, $installer) {
+    $asset = $published.assets | Where-Object { $_.name -eq (Split-Path -Leaf $file) }
+    if ($asset.digest -ne ('sha256:' + (Get-FileHash $file).Hash)) { throw "Check release asset $file" }
+}
+Copy-Item -LiteralPath (Join-Path $dest 'windows.sha256') -Destination .\windows.sha256
 git add windows.sha256
 git commit -m "Select $tag for Windows players"
+if ($LASTEXITCODE) { throw 'Check the pin commit' }
 git push origin main
 ```
 
-Every subsequent shortcut launch checks that pin. To roll back, restore the previous pin on main. Keep the referenced release available. The bootstrapper itself changes only when someone reruns the installer. The [launcher source](../Launcher/Launcher.cs) builds using the Windows .NET Framework compiler. Change its repository constants before distributing a fork.
+Verify the public release and the pin on main. On a test PC, launch the shortcut or run the installed launcher with `--sync-only`. Check its `current.txt` against main. A source commit alone does not update desktop clients.
 
-## Checking multiplayer locally
-
-After packaging, run these commands in the same PowerShell window. This starts four copies on the loopback interface and drives them through the course. It uses a temporary test PIN. The tests run in the background and should exit automatically within three minutes.
-
-```powershell
-$env:KICKBACK_TEST_PIN = (Get-Random -Minimum 1000 -Maximum 10000).ToString()
-$env:KICKBACK_TEST_FOUR = 'yes'
-$exe = "$dest\KICKBACK\KICKBACK.exe"
-foreach ($slot in 0..3) {
-    $role = if ($slot -eq 0) { '-testHost' } else { '-testGuest' }
-    $log = Join-Path $dest "pilot$slot.log"
-    Start-Process -WindowStyle Hidden -FilePath $exe -ArgumentList "$role -testCourse -screen-width 960 -screen-height 540 -screen-fullscreen 0 -logFile `"$log`""
-    if ($slot -eq 0) {
-        for ($i = 0; $i -lt 80; $i++) {
-            Start-Sleep -Milliseconds 250
-            if ((Test-Path $log) -and (Select-String -Quiet 'Link test waiting' -Path $log)) { break }
-        }
-    }
-}
-```
-
-Read `pilot0.log` through `pilot3.log` in the staging directory. Every ten seconds each process logs a `RUN` line containing the network frame, kill count, completion flag, world checksum and active player mask. The four logs should match through a final line containing `50 True` and ending in `15`. For a quick test, omit `-testCourse` and compare the seven `SYNC` lines instead. This shorter mode skips ahead to the gunship. Neither test measures public internet latency.
+The launcher reads the public checksum on main, checks the complete ZIP before extraction and switches versions after staging succeeds. It keeps the current build for offline use. To roll back, restore the previous checksum with a new commit and keep its matching release available. Updating the bootstrapper itself requires rerunning the installer.

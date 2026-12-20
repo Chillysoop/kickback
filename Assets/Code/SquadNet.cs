@@ -31,12 +31,16 @@ namespace Kickback
         public int Mask { get; private set; }
         public int Self { get; private set; } = -1;
         public int Pending { get; private set; }
+        public bool Skyward { get; private set; }
+        public int ReadyMask { get; private set; }
+        public bool Ready => Connected && (ReadyMask&(1<<Self))!=0;
+        public bool CanStart => Connected && IsHost && !Started && Mask!=1 && ReadyMask==Mask;
 
         // Every packet is 64 bytes: signature, version, kind, mask, seat,
         // 16-bit tick (wraps), and four fixed 14-byte input records.
-        const byte Version=2;
+        const byte Version=3;
         const int Bytes=64, QueueSize=300, CheckInterval=60;
-        enum Kind : byte { Challenge=1, Proof, Lobby, Begin, Input, Tick, Pulse, Refused, State }
+        enum Kind : byte { Challenge=1, Proof, Lobby, Begin, Input, Tick, Pulse, Refused, State, Ready }
         enum Rejection : byte { Full=1, Build, Code }
         static double Now => (double)Stopwatch.GetTimestamp()/Stopwatch.Frequency;
         static readonly Command Idle=new Command { Aim=new Vector2(1,0) };
@@ -73,7 +77,7 @@ namespace Kickback
         IAsyncResult resolving, dialing;
         IPAddress[] addresses;
         byte[] build, key;
-        int addressIndex, port, write, read, tick, admitted;
+        int addressIndex, port, write, read, tick, admitted, lobbyRevision;
         double deadline, attemptEnd;
         bool rosterChanged;
 
@@ -125,7 +129,7 @@ namespace Kickback
                 listener.Bind(new IPEndPoint(bind,Port));
                 listener.Listen(8);
                 listener.Blocking=false;
-                Self=0; Mask=1; Connected=true;
+                Self=0; Mask=ReadyMask=1; Connected=true;
             }
             catch (Exception) {Fail("Cannot open TCP port "+Port+". Close any other host and retry.");}
         }
@@ -294,12 +298,38 @@ namespace Kickback
         {
             for(int i=1;i<4;i++) if(links[i]?.ready==true) Send(links[i]);
         }
+        // A ready vote is bound to this choice of starting level. A late
+        // message from the previous selection cannot launch a different run.
+        public void SetSkyward(bool skyward)
+        {
+            if(!IsHost || !Connected || Started || skyward==Skyward)return;
+            Skyward=skyward;
+            lobbyRevision++;
+            ReadyMask=1;
+            Roster();
+        }
+        public void SetReady(bool ready)
+        {
+            if(IsHost || !Connected || Started || Ready==ready)return;
+            ReadyMask=ready ? ReadyMask|(1<<Self) : ReadyMask&~(1<<Self);
+            Header(Kind.Ready,Self);
+            packet[8]=(byte)(ready ? 1 : 0);
+            PutInt(packet,12,lobbyRevision);
+            Send(links[0]);
+        }
+        void PackRoom()
+        {
+            packet[8]=(byte)ReadyMask;
+            packet[9]=(byte)(Skyward ? 1 : 0);
+            PutInt(packet,12,lobbyRevision);
+        }
         void Roster()
         {
             rosterChanged=false;
             for(int i=1;i<4;i++)if(links[i]?.ready==true)
             {
                 Header(Kind.Lobby,i);
+                PackRoom();
                 Send(links[i]);
             }
         }
@@ -333,6 +363,16 @@ namespace Kickback
                         if(!Matches(data,p.proof)){Reject(p,Rejection.Code);return;}
                         p.ready=true; p.proof=null;
                         Mask|=1<<seat;rosterChanged=true;
+                    }
+                    else if(p.ready && kind==Kind.Ready && data[offset+8]<=1)
+                    {
+                        // The socket is authoritative for the seat. Ignore a
+                        // late vote racing a launch or a changed destination.
+                        if(!Started && GetInt(data,offset+12)==lobbyRevision)
+                        {
+                            ReadyMask=data[offset+8]!=0 ? ReadyMask|(1<<seat) : ReadyMask&~(1<<seat);
+                            rosterChanged=true;
+                        }
                     }
                     else if(p.ready && Started && kind==Kind.Input && Decode(data,offset+8,out var input))
                         Merge(seat,input);
@@ -370,13 +410,19 @@ namespace Kickback
             if(!Started && kind==Kind.Lobby && p.proof!=null && seat>=1 && seat<=3 &&
                (mask&(1<<seat))!=0 && (Self==-1 || Self==seat))
             {
+                int ready=data[offset+8], revision=GetInt(data,offset+12);
+                if((ready&1)==0 || (ready&~mask)!=0 || data[offset+9]>1 || revision<lobbyRevision)
+                    return ProtocolError();
+                ReadyMask=ready; Skyward=data[offset+9]==1; lobbyRevision=revision;
                 p.ready=true;Connected=true;Self=seat;Mask=admitted=mask;
                 return true;
             }
             if(!p.ready || (mask&(1<<Self))==0 || (mask&~admitted)!=0)return ProtocolError();
             if(!Started && kind==Kind.Begin)
             {
-                Started=true;Mask=admitted=mask;
+                if(GetInt(data,offset+12)!=lobbyRevision || data[offset+9]!=(Skyward?1:0) ||
+                   data[offset+8]!=mask)return ProtocolError();
+                Started=true;ReadyMask=Mask=admitted=mask;
                 return true;
             }
             if(!Started || (tick&65535)!=(data[offset+6]|(data[offset+7]<<8)))
@@ -410,6 +456,7 @@ namespace Kickback
             if((Mask&(1<<seat))!=0)
             {
                 Mask&=~(1<<seat);
+                ReadyMask&=Mask;
                 rosterChanged=!Started;
             }
         }
@@ -450,11 +497,11 @@ namespace Kickback
 
         public void StartRound()
         {
-            if(!Connected || !IsHost || Started)return;
+            if(!CanStart)return;
             Close(listener);listener=null;
             for(int i=1;i<4;i++) if(links[i]!=null && !links[i].ready)Drop(i);
             Started=true;
-            Header(Kind.Begin);Broadcast();
+            Header(Kind.Begin);PackRoom();Broadcast();
         }
 
         static void PutInt(byte[] b,int at,int u)
@@ -513,6 +560,7 @@ namespace Kickback
             {
                 if(Pending==0)return false;
                 inputs=frames[read];Mask=masks[read];
+                ReadyMask&=Mask;
                 read=(read+1)%QueueSize;Pending--;
                 return true;
             }
@@ -571,6 +619,7 @@ namespace Kickback
             addresses=null;resolving=dialing=null;
             IsHost=Connected=Started=rosterChanged=false;
             Mask=Pending=read=write=tick=addressIndex=admitted=0;
+            Skyward=false;ReadyMask=lobbyRevision=0;
             drift=null;localCheck=remoteCheck=0;
             Array.Clear(digests,0,digests.Length);
             Self=-1;

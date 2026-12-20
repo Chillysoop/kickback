@@ -9,7 +9,6 @@ namespace Kickback
         Font strong,body,mono;
         Texture2D circle;
         bool shakes=true;
-        readonly string[] gunsText={"ASSAULT RIFLE","SHOTGUN","ROCKET LAUNCHER"};
         static readonly Color ink=C(0x101920),coal=C(0x222d33),white=C(0xfbf6e4),silver=C(0xb9c7c9),
             amber=C(0xffb123),cyan=C(0x24f6fa),red=C(0xff4f52);
         float scale,sw,sh;
@@ -64,26 +63,211 @@ namespace Kickback
         {
             Bar(x,y-6*d,9*d,4*d,45,tint);Bar(x,y+6*d,9*d,4*d,-45,tint);
         }
-        void Weapon(float x,float y)
+        // The OS fallback font may be wider than Impact. Fit each readout
+        // into its own metal recess instead of letting it overlap the next one.
+        void Readout(float x,float y,string text,float width,int size,Color tint,Font face,bool centered=false)
         {
-            int id=guns.Weapon;
-            if(id==2)
+            type.font=face; type.fontSize=Max(1,RoundToInt(size*scale));
+            float fit=type.CalcSize(new GUIContent(text)).x;
+            if(fit>width*scale)size=Max(1,FloorToInt(size*width*scale/fit));
+            Label(x+(centered?width*.5f:0),y,text,size,tint,face,centered);
+        }
+        void Lamp(float x,float y,float w,float h,Color c)
+        {
+            if(w<=0)return;
+            Box(x,y,w,h,c);
+            Box(x,y,w,Max(1,h*.19f),Color.Lerp(c,white,.36f));
+            Box(x,y+h-1,w,1,Color.Lerp(c,ink,.37f));
+        }
+        void SquadUnit(float y,int slot,int armour)
+        {
+            var paint=SlotTint(slot);
+            UnitPlate(teammate,0,y);
+            Label(37,y+13,"P"+(slot+1),16,paint,strong,true);
+            for(int i=0;i<6;i++)Lamp(52+i*13.5f,y+8,11,10,i<armour?paint:coal);
+        }
+        void Vitals(Color tint)
+        {
+            float y=sh-84;
+            UnitPlate(vitals,0,y);
+            Label(41,y+27,online?"P"+(net.Self+1):"P1",19,tint,strong);
+            for(int i=0;i<6;i++)
+                Lamp(69+i*18.3f,y+21,16,13,i<health?tint:coal);
+            Label(41,y+52,"JET",15,white,strong);
+            if(ascent)
             {
-                Box(x,y-7,69,14,silver);Box(x+1,y-9,6,18,white);Box(x+8,y-4,60,3,white);
-                Box(x+12,y-8,5,16,coal);Box(x+53,y-8,6,16,coal);Box(x+59,y-9,13,18,amber);
-                Box(x+35,y-14,13,6,white);Bar(x+46,y+5,14,6,102,white);
+                for(int j=0;j<2;j++)
+                {
+                    Round(85+j*11,y+52,6,amber);
+                    Round(85+j*11,y+52,3.5f,ink);
+                }
+                Readout(108,y+52,"UNLIMITED",64,13,amber,strong,true);
             }
             else
             {
-                Box(x,y-3,18,10,silver);Box(x,y-5,4,15,white);
-                Box(x+14,y-5,30,10,white);Box(x+42,y-4,29,4,white);
-                Box(x+69,y-6,5,7,silver);Bar(x+23,y+1,14,6,113,silver);
-                if(id==0)
+                for(int i=0;i<10;i++)
                 {
-                    Bar(x+34,y+1,15,9,74,white);Box(x+23,y-10,16,4,silver);Box(x+39,y-4,18,6,silver);
+                    float x=69+11*i;
+                    Box(x,y+47,9,10,coal);
+                    Lamp(x,y+47,9*Clamp01(motor.Fuel*10-i),10,motor.Fuel>.24f?amber:red);
                 }
-                else {Box(x+32,y+1,36,3,silver);Box(x+40,y,19,7,amber);}
             }
+            for(int i=0;i<3;i++)
+            {
+                bool active=i==guns.Weapon;
+                float x=194+i*88;
+                UnitPlate(selector[i+(active?3:0)],x,y+12);
+                Label(x+10,y+43,(i+1).ToString(),14,active?amber:silver,mono,true);
+                float f=guns.Ready(i);
+                Color color=f<.995f?cyan:active?amber:silver;
+                Lamp(x+8,y+19,70*f,5,color);
+                if(f<.995f)Box(x+8+69*f,y+18,2,7,white);
+            }
+        }
+        void Navigation()
+        {
+            UnitPlate(location,0,0);
+            Readout(41,35,ascent?"02   SKYWARD":"01   REFINERY",88,17,ink,strong,true);
+            float distance=ascent?altitude:motor.Pos.x;
+            int zone=Clamp(FloorToInt(motor.Pos.x/36),0,Layout.Names.Length-1);
+            string name=ascent?(FlightZone=="SKYWARD"?"LIFT OFF":FlightZone):practice?"FREE PRACTICE":Layout.Names[zone];
+            Readout(141,29,name,88,17,white,strong);
+            Readout(232,29,$"{Max(0,FloorToInt(distance)):000}m",52,16,silver,mono,true);
+            int count=ascent?4:10;
+            float stride=139f/count;
+            for(int i=0;i<count;i++)
+            {
+                float x=143+i*stride;
+                Box(x,42,stride-1.5f,5,coal);
+                Lamp(x,42,(stride-1.5f)*Clamp01(distance/(ascent?260:360)*count-i),5,amber);
+            }
+        }
+        void Threats()
+        {
+            bool mothership=ascent&&mother!=null&&mother.Alive;
+            bool fighting=mothership||(!ascent&&boss.Alive);
+            bool open=Remaining==0;
+            var col=open?cyan:red;
+            if(fighting)
+            {
+                int phase=mothership?mother.Phase:boss.Phase;
+                float fraction=mothership?mother.Health01:boss.Health01;
+                float x=sw-428;
+                UnitPlate(leader,x,0);
+                Readout(x+25,35,(mothership?"MOTHERSHIP  ":"GUNSHIP  ")+phase,114,21,white,strong);
+                Box(x+141,22,247,27,C(0x100c12));
+                for(int i=0;i<24;i++)
+                {
+                    Box(x+145+i*10,25,8.5f,21,C(0x512230));
+                    Lamp(x+145+i*10,25,8.5f*Clamp01(fraction*24-i),21,C(0xff3157));
+                }
+            }
+            else if(!practice || ascent)
+            {
+                float x=sw-191;
+                UnitPlate(patrol,x,0);
+                if(!open)
+                {
+                    Round(x+37,35,11,col); Round(x+37,35,8,ink); Round(x+37,35,4,col);
+                    Box(x+23,34,6,2,col);Box(x+45,34,6,2,col);
+                    Box(x+36,21,2,6,col); Box(x+36,43,2,6,col);
+                    Readout(x+54,35,"HOSTILES",65,19,white,strong);
+                    Readout(x+129,35,$"{Remaining:00}",28,23,col,strong,true);
+                }
+                else
+                {
+                    if(ascent)
+                    {
+                        Bar(x+27,37,12,3,-45,cyan);Bar(x+35,29,12,3,45,cyan);
+                        Bar(x+27,45,12,3,-45,cyan);Bar(x+35,37,12,3,45,cyan);
+                    }
+                    else {Chevron(x+28,35,cyan);Chevron(x+37,35,cyan);}
+                    Readout(x+60,35,ascent?(flightWon?"ALL CLEAR":"CLIMB"):complete?"LIFT OFF":"PUSH RIGHT",95,20,white,strong);
+                }
+            }
+            if(open||practice||flightLost||flightWon)return;
+            Vector2 p=eye.WorldToViewportPoint(mothership?mother.Pos:Closest(motor.Pos));
+            if(p.x<.025f||p.x>.975f||p.y<.055f||p.y>.945f)
+            {
+                var u=V((p.x-.5f)*sw,(.5f-p.y)*sh);
+                var z=V(sw,sh)*.5f+u/Max(Abs(u.x)/(sw*.5f-28),Abs(u.y)/(sh*.5f-99));
+                if(z.x<148 && Abs(z.y-sh*.5f)<122) z.x=146;
+                if(online && z.x<170 && z.y>sh-204) z.x=170;
+                Round(z.x,z.y,13,ink);Round(z.x,z.y,10,red);
+                Bar(z.x,z.y,10,4,Atan2(u.y,u.x)*Rad2Deg,ink);
+            }
+        }
+        void FlightWarning()
+        {
+            float low=sh*(1-eye.rect.yMin);
+            float danger=Clamp01(1-(motor.Pos.y-BottomLine)/4.4f);
+            if(danger<=0||flightWon||flightLost)return;
+            float pulse=.82f+.18f*Sin(Time.unscaledTime*9);
+            GUI.color=new Color(1,.11f,.025f,pulse*danger*.71f);
+            GUI.DrawTexture(new Rect(0,low-71,sw,71),falloff);
+            Box(0,low-4,sw,4,new Color(1,.45f,.08f,danger));
+            for(int j=-1;j<=1;j++)
+            {
+                float x=sw*.5f+j*26,y=low-17-danger*6;
+                var c=new Color(1,.91f,.64f,pulse*danger);
+                Bar(x-8,y,12,3,-45,c);Bar(x,y-8,12,3,45,c);
+            }
+        }
+        void FlightResult()
+        {
+            float x=sw*.5f,y=sh*.43f;
+            Plate(x-192,y-51,384,102);
+            Color color=flightWon?amber:red;
+            for(int j=0;j<3;j++)
+            {
+                Bar(x-165+9*j,y+1,35,5,-65,color);
+                Bar(x+134+9*j,y+1,35,5,-65,color);
+            }
+            Label(x,y-12,flightWon?"ORBIT CLEAR":"PILOT LOST",35,color,strong,true);
+            string next=flightWon ? online?"ESC   +   ENTER     LEAVE SQUAD":"ESC     THEN MAIN MENU" :
+                "RETRY IN  "+Max(1,CeilToInt(retryIn));
+            Readout(x-167,y+25,next,334,17,white,mono,true);
+        }
+        void Edged(float x,float y,string text,int size,Color color,Font font)
+        {
+            float d=Max(1,1/scale);
+            Label(x-d,y,text,size,Color.black,font,true);
+            Label(x+d,y,text,size,Color.black,font,true);
+            Label(x,y-d,text,size,Color.black,font,true);
+            Label(x,y+d,text,size,Color.black,font,true);
+            Label(x,y,text,size,color,font,true);
+        }
+        void Hints()
+        {
+            var rail=ascent?flightKeys:groundKeys;
+            float y=sh*.5f-rail.height*.25f;
+            // Keep the key names in place, but let the pilot and the aiming
+            // point show through the metal when they cross the left edge.
+            float Near(Vector2 screen) => Min(InverseLerp(208,122,screen.x/scale),
+                InverseLerp(168,100,Abs(screen.y/scale-sh*.5f)));
+            float fade=Max(Near(reticle),Near(eye.WorldToScreenPoint(renderPos)));
+            GUI.color=new Color(1,1,1,1-.69f*fade);
+            GUI.DrawTexture(new Rect(0,y,rail.width*.5f,rail.height*.5f),rail);
+            void Row(string button,string action)
+            {
+                Label(33,y+25,button,15,amber,mono,true);
+                Edged(88,y+25,action,15,white,strong);
+                y+=26;
+            }
+            Row("A/D","MOVE");
+            Row("SPACE",ascent?"HOVER":"JUMP");
+            Row("RMB",ascent?"CLIMB":"JET");
+            if(!ascent) Row("S","BRAKE");
+            Row("LMB","FIRE");
+            Row("1–3","GUNS");
+            if(online)Row("ESC","LEAVE");else Row("F1","HELP");
+
+            if(!ascent || altitude>=10 || paused || flightLost || flightWon)return;
+            float x=sw*.5f;
+            Box(x-207,73,414,56,C(0x10191f,229));
+            Box(x-207,73,414,2,C(0xe7a041));
+            Edged(x,92,"UNLIMITED JETPACK   /   DON’T FALL BELOW!",21,amber,strong);
+            Label(x,115,"Release hover and thrust to drift down",15,white,body,true);
         }
         void OnGUI()
         {
@@ -105,112 +289,40 @@ namespace Kickback
         }
         void DrawHUD()
         {
+            if(ascent)
+            {
+                var rect=eye.rect;
+                if(rect.xMin>0){Box(0,0,rect.xMin*sw,sh,ink);Box(rect.xMax*sw,0,rect.xMin*sw,sh,ink);}
+                if(rect.yMin>0){Box(0,0,sw,rect.yMin*sh,ink);Box(0,rect.yMax*sh,sw,rect.yMin*sh,ink);}
+            }
             if(hit>0)
             {
                 Color hurt=C(0xff195d,(byte)(hit*450));
                 Box(0,0,sw,10,hurt);Box(0,sh-10,sw,10,hurt);Box(0,0,10,sh,hurt);Box(sw-10,0,10,sh,hurt);
             }
-            // The nameplate and kilometer strip are a single continuous journey marker.
-            int zone=Clamp(FloorToInt(motor.Pos.x/36),0,9);
-            Plate(19,18,335,61);
-            Box(32,28,126,40,amber);
-            for(int i=0;i<3;i++)Bar(34+i*6,42,15,3,-68,ink);
-            Label(53,48,"KICKBACK",23,ink,strong);
-            Label(172,39,practice?"FREE PRACTICE":Layout.Names[zone],18,white,strong);
-            Label(301,40,$"{FloorToInt(motor.Pos.x):000}m",15,silver,mono);
-            Box(172,57,166,6,C(0x414d53));Box(172,57,166*Clamp01(motor.Pos.x/360f),6,amber);
-            for(int j=1;j<10;j++)Box(172+j*16.6f,57,2,6,ink);
-
-            if(boss.Alive)
+            if(!vitals) BuildSwitchgear();
+            Color own=online?SlotTint(net.Self):cyan;
+            if(ascent) FlightWarning();
+            Navigation();
+            Threats();
+            Vitals(own);
+            Hints();
+            if(ascent&&(flightLost||flightWon))
             {
-                float x=sw-475;
-                Plate(x,18,455,58);
-                Label(x+19,47,"GUNSHIP  "+boss.Phase,20,white,strong);
-                for(int i=0;i<24;i++)
-                {
-                    float fill=Clamp01(boss.Health01*24-i);
-                    Box(x+126+i*13,37,11,19,C(0x592530));
-                    Box(x+126+i*13,37,11*fill,19,C(0xff3157));
-                    Box(x+126+i*13,38,11*fill,5,C(0xff8391));
-                }
+                if(!paused&&!(online&&confirmExit))FlightResult();
+                return;
             }
-            else if(!practice)
-            {
-                float bx=sw-218;
-                Plate(bx,18,198,61);
-                bool go=Remaining==0;
-                var col=go?cyan:red;
-                if(!go)
-                {
-                    Box(bx+18,42,29,11,col);Box(bx+24,36,17,23,col);
-                    Round(bx+32,47,8,ink);Round(bx+32,47,4,col);
-                    Box(bx+15,32,4,12,col);Box(bx+46,32,4,12,col);
-                }
-                else {Chevron(bx+22,48,col);Chevron(bx+33,48,col);}
-                Label(bx+61,48,complete?"ALL CLEAR":go?"PUSH RIGHT":"HOSTILES",21,white,strong);
-                if(!go)Label(bx+148,48,$"{Remaining:00}",27,col,strong);
-                if(!go)
-                {
-                    Vector2 p=eye.WorldToViewportPoint(Closest(motor.Pos));
-                    if(p.x<.025f||p.x>.975f||p.y<.055f||p.y>.945f)
-                    {
-                        var u=V((p.x-.5f)*sw,(.5f-p.y)*sh);
-                        var z=V(sw,sh)*.5f+u/Max(Abs(u.x)/(sw*.5f-33),Abs(u.y)/(sh*.5f-95));
-                        Round(z.x,z.y,14,ink);Round(z.x,z.y,11,col);
-                        Bar(z.x,z.y,9,4,Atan2(u.y,u.x)*Rad2Deg,ink);
-                    }
-                }
-            }
-            float y=sh-103;
-            Plate(19,y,416,85);
-            Label(38,y+26,online?"P"+(net.Self+1):"P1",23,online?SlotTint(net.Self):cyan,strong);
-            for(int i=0;i<6;i++)
-            {
-                var c=health>i?(online?SlotTint(net.Self):cyan):coal;
-                Box(73+i*19,y+18,16,16,c);Box(73+i*19,y+18,16,3,Color.Lerp(c,white,.38f));
-            }
-            Label(38,y+57,"JET",18,white,strong);
-            Box(73,y+50,111,12,C(0x404444));
-            Box(73,y+50,111*motor.Fuel,12,motor.Fuel>.24f?amber:red);
-            for(int j=1;j<10;j++)Box(73+j*11.1f,y+50,2,12,ink);
-            Box(199,y+12,2,60,C(0x445054));
-            Weapon(217,y+40);
-            Box(217,y+65,75,3,coal);Box(217,y+65,75*(1-guns.Cooldown/guns.Cycle),3,amber);
-            Label(305,y+29,gunsText[guns.Weapon],guns.Weapon==2?16:18,white,strong);
-            for(int i=0;i<3;i++)
-            {
-                bool on=guns.Weapon==i; Box(305+32*i,y+47,26,21,on?amber:coal);
-                Label(318+32*i,y+57,(i+1).ToString(),16,on?ink:silver,mono,true);
-            }
-            if(helpTime>0&&sw>1125)
-            {
-                float x=sw-656;
-                Box(x,sh-61,636,40,C(0x0b151d,227));
-                void Bind(float left,string key,string action,float gap)
-                {
-                    Label(x+left,sh-41,key,16,amber,mono);
-                    Label(x+left+gap,sh-41,action,16,white,body);
-                }
-                Bind(16,"A/D","Move",35); Bind(113,"SPACE","Jump",54);
-                Bind(232,"RMB","Jet",36); Bind(315,"LMB","Fire",36);
-                Bind(403,"1-3","Guns",36);
-                if(online)Bind(509,"ESC","Leave",36);else Bind(509,"F1","Controls",26);
-            }
-            else
-            {
-                Box(sw-164,sh-58,144,36,C(0x101920,228));
-                Label(sw-151,sh-40,online?"ESC    LEAVE":"F1    CONTROLS",17,white,body);
-            }
-            if(motor.Fuel<.98f&&!motor.Grounded)
+            if(!ascent&&motor.Fuel<.98f&&!motor.Grounded)
             {
                 Vector2 p=eye.WorldToScreenPoint(renderPos);
                 float ax=p.x/scale-17,ay=sh-p.y/scale+36;
                 Box(ax,ay,34,5,ink);Box(ax+1,ay+1,32*motor.Fuel,3,amber);
             }
-            if(clock>0&&!paused)
+            if(clock>0&&!paused&&(!ascent||altitude>=10))
             {
-                Box(sw*.5f-151,99,302,44,C(0x101920,236));
-                Label(sw*.5f,121,message,22,amber,strong,true);
+                float width=Clamp(message.Length*11.5f+46,236,sw*.68f);
+                Box((sw-width)*.5f,75,width,41,C(0x101920,236));
+                Readout((sw-width)*.5f+12,95,message,width-24,21,amber,strong,true);
             }
             if(stats&&!paused)
             {
@@ -236,7 +348,7 @@ namespace Kickback
                     Box(rx-2,by,4,10,ink);Box(rx-1,by+1,2,8,inner);
                 }
             }
-            Round(rx,ry,3.2f,ink);Round(rx,ry,1.72f,cyan);
+            Round(rx,ry,3.2f,ink);Round(rx,ry,1.72f,own);
         }
 
         void PauseMenu()
@@ -244,9 +356,17 @@ namespace Kickback
             float x=(sw-730)*.5f,y=(sh-562)*.5f;
             Box(0,0,sw,sh,C(0x07131b,168)); Plate(x,y,730,562);
             Label(x+31,y+45,"KICKBACK",38,amber,strong);
-            Label(x+217,y+46,"REDLINE REFINERY     /     PAUSED",22,white,body);
+            Label(x+217,y+46,ascent?"SKYWARD     /     PAUSED":"REDLINE REFINERY     /     PAUSED",22,white,body);
             Box(x+29,y+82,671,2,C(0x687378));
             string[] rows={"A  D|Run","SPACE  /  W|Jump · hold for height","RMB  /  SHIFT|Jetpack · land to refill","S|Brake / fast fall","MOUSE  /  LMB|Aim / shoot","1  2  3  /  WHEEL|Select weapon","T  /  R|Checkpoint / restart","F3|Movement readout","M  /  F11|Audio / fullscreen"};
+            if(ascent)
+            {
+                rows[0]="A  D|Steer";
+                rows[1]="SPACE|Hold to hover";
+                rows[2]="RMB  /  SHIFT|Climb · infinite fuel";
+                rows[3]="RELEASE BOTH|Drift down";
+                rows[6]="R|Restart ascent";
+            }
             int k=0;
             foreach(string row in rows)
             {
@@ -284,7 +404,7 @@ namespace Kickback
                 motor.Gravity=m.Gravity;motor.ClimbSpeed=m.ClimbSpeed;
             }
             if(Button(x+31,y+489,304,"ESC     RESUME",true))SetPause(false);
-            if(Button(right,y+489,143,"RESTART"))Begin();
+            if(Button(right,y+489,143,"RESTART"))RestartLevel();
             if(Button(right+151,y+489,140,"MAIN MENU"))ShowMenu();
         }
     }
