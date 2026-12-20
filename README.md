@@ -20,15 +20,17 @@ Down the gunship and the camera starts climbing. **Skyward** also launches level
 
 ## Online co-op
 
-Use the same build on **2–4 PCs** connected over a trusted LAN or private mesh VPN. The host needs to be reachable on TCP port 47638.
+Use the same build on **2–4 PCs**. Friends in different homes only need a room code. No VPN, IP address or router setup is needed.
 
-1. The host opens **Online Co-op → Host Room**, chooses **01 Campaign** or **02 Skyward**, then selects **Copy Invite** and shares it privately.
-2. Guests copy the invite, open **Online Co-op** and select **Paste & Join** or press **Ctrl+V**. Manual entry also works with **Host Address**, **PIN** and **Join**.
-3. Each guest selects **Ready**. The host can select **Begin Run** when everyone is ready. Changing the starting level resets guest readiness.
+1. The host opens **Online Co-op → Host Room**, chooses **01 Campaign** or **02 Skyward** and waits for the room code. Select **Copy Code** and send it privately to the crew.
+2. Guests copy the code, open **Online Co-op** and select **Paste & Join** or press **Ctrl+V**. To type it instead, enter the **Room Code** and select **Join**.
+3. Each guest selects **Ready**. The host selects **Begin Run** when everyone is ready. Changing the starting level resets guest readiness.
 
-![The Online Co-op panel with invite and manual connection options](Docs/Online.png)
+![The Online Co-op panel with a room code field and Paste & Join](Docs/Online.png)
 
-The host runs the session. The prototype has no matchmaking, relay, late join, reconnect, couch co-op or persistent saves. Session traffic is unencrypted. See [Kyle’s setup guide](Docs/Kyle.md) for connection help.
+The host runs the session. The public [Spark](https://spark.boqsc.eu/) relay carries game traffic between PCs, so delays and outages are possible. Keep the code private. Anyone with it can try to join before launch.
+
+For a direct connection on a trusted network, choose **Online Co-op → LAN Mode** and follow [Kyle’s setup guide](Docs/Kyle.md). The prototype has no matchmaking, late join, reconnect, couch co-op or persistent saves.
 
 ## Development
 

@@ -33,6 +33,21 @@ namespace Kickback
 
         void HostRoom()
         {
+            netError="";net?.Dispose();
+            net=new SquadNet{BuildId=Application.buildGUID};
+            net.HostOnline(linkTest&&internetTest?testPin:RoomRelay.NewCode());
+            Application.runInBackground=true;
+        }
+        void JoinOnlineRoom(string raw)
+        {
+            if(!RoomRelay.TryCode(raw,out var code)){netError="Check the room code.";return;}
+            netError="";net?.Dispose();
+            net=new SquadNet{BuildId=Application.buildGUID};
+            net.JoinOnline(code);
+            Application.runInBackground=true;
+        }
+        void HostLanRoom()
+        {
             netError="";
             net?.Dispose();net=new SquadNet{ BuildId=Application.buildGUID, Pin=SquadNet.GeneratePin() };
             if(linkTest)net.HostLoopback(); else net.Host();
@@ -52,6 +67,7 @@ namespace Kickback
         }
         void LeaveRoom()
         {
+            ResetPrediction();
             net?.Dispose();net=null;
             online=lobby=confirmExit=false;
             Application.runInBackground=false;
@@ -74,6 +90,7 @@ namespace Kickback
         }
         void EnterRound()
         {
+            ResetPrediction();
             lobby=false;online=true;confirmExit=false;
             solo=motor;motor=new Motor();
             practice=false;Begin();
@@ -117,7 +134,7 @@ namespace Kickback
             player.body.Reset(checkpoint);
             player.prev=checkpoint;
             player.arm.Clear();
-            if(index==net.Self){ Snap();Notice("RECOVERED    /    CHECKPOINT"); }
+            if(index==net.Self){ ResetPrediction();Snap();Notice("RECOVERED    /    CHECKPOINT"); }
         }
         void OnlineUpdate()
         {
@@ -156,7 +173,7 @@ namespace Kickback
             const float step=2*Tick;
             if(sendTimer<=0||jumpBuffer||shotBuffer)
             {
-                Vector2 pointer=(Vector2)eye.ScreenToWorldPoint(reticle)-motor.Pos-V(0,.12f);
+                Vector2 pointer=(Vector2)eye.ScreenToWorldPoint(reticle)-(RoomGuest&&poseReady?shownPosition:motor.Pos)-V(0,.12f);
                 var command=new Command {
                     Axis=(GetKey(D)||GetKey(RightArrow)?1:0)-(GetKey(A)||GetKey(LeftArrow)?1:0),
                     Aim=pointer.sqrMagnitude<.001f?Vector2.right:pointer.normalized,
@@ -168,13 +185,14 @@ namespace Kickback
                 };
                 if(confirmExit||!Application.isFocused)command=new Command{Aim=aim,Weapon=chosenWeapon};
                 if(linkTest)command=TestCommand();
+                TrackPrediction(command);
                 net.Submit(command);
                 jumpBuffer=shotBuffer=false;
                 sendTimer=Max(0,sendTimer)+step;
                 if(!net.IsHost)sendTimer=step*.65f;
             }
             // Only loopback automation runs faster than real time.
-            if(linkTest&&net.IsHost)lag+=dt*(wholeCourse?2:1);
+            if(linkTest&&!internetTest&&net.IsHost)lag+=dt*(wholeCourse?2:1);
             int budget=20;
             while(budget-->0 && (net.IsHost?lag>=step:net.Pending>0))
             {
@@ -182,6 +200,7 @@ namespace Kickback
                 for(int i=0;i<4;i++)
                     if(team[i]!=null&&(net.Mask&(1<<i))==0)Drop(i);
                 TeamTick(frame,true);TeamTick(frame,false);
+                AcknowledgePrediction(frame[net.Self]);
                 frameIndex++;
                 net.CheckState(frameIndex,frameIndex%60==0?WorldDigest():0);
                 if(linkTest)RecordNetworkTest();

@@ -12,7 +12,7 @@ namespace Kickback
         bool testing;
         string folder;
         int step;
-        bool linkTest,testingHost,wholeCourse,skyTest,quick;
+        bool linkTest,testingHost,wholeCourse,skyTest,quick,internetTest,announced;
         int expectedMask;
         float joinAt;
         string testPin;
@@ -24,11 +24,19 @@ namespace Kickback
             if(!linkTest)return;
             wholeCourse=Array.IndexOf(args,"-testCourse")>=0;
             skyTest=Array.IndexOf(args,"-testSkyward")>=0;
-            testPin=Environment.GetEnvironmentVariable("KICKBACK_TEST_PIN");
+            internetTest=Array.IndexOf(args,"-testInternet")>=0;
+            testPin=Environment.GetEnvironmentVariable(internetTest?"KICKBACK_TEST_CODE":"KICKBACK_TEST_PIN");
+            if(internetTest&&!RoomRelay.TryCode(testPin,out testPin)){Application.Quit(4);return;}
             if(string.IsNullOrEmpty(testPin)){Application.Quit(4);return;}
             expectedMask=Environment.GetEnvironmentVariable("KICKBACK_TEST_FOUR")=="yes"?15:3;
             AudioListener.volume=0;Application.targetFrameRate=75;
             lobby=true;
+            if(internetTest)
+            {
+                if(testingHost){HostRoom();if(skyTest)net.SetSkyward(true);}
+                else JoinOnlineRoom(testPin);
+                return;
+            }
             if(testingHost)
             {
                 net=new SquadNet{ BuildId=Application.buildGUID,Pin=testPin };
@@ -41,7 +49,9 @@ namespace Kickback
         }
         void DriveConnection()
         {
-            if(Time.realtimeSinceStartup>(wholeCourse?180:48)){Debug.LogError("Link timeout");Application.Quit(5);return;}
+            if(internetTest&&testingHost&&!announced&&net!=null&&net.Connected)
+            {announced=true;Debug.Log("Link test waiting");}
+            if(Time.realtimeSinceStartup>(wholeCourse?(internetTest?300:180):48)){Debug.LogError("Link timeout");Application.Quit(5);return;}
             if(!online&&!testingHost&&net!=null&&net.Connected&&!net.Started&&!net.Ready)net.SetReady(true);
             if(!online&&testingHost&&net!=null&&net.Mask==expectedMask&&net.CanStart)
             {
@@ -69,6 +79,7 @@ namespace Kickback
         }
         void RecordNetworkTest()
         {
+            if(internetTest&&frameIndex==360)Debug.Log("Relay RTT ms "+Mathf.RoundToInt(net.RttSeconds*1000));
             if(wholeCourse)
             {
                 if(joinAt>=0 && (frameIndex%600==0||flightWon))
@@ -123,6 +134,8 @@ namespace Kickback
         }
         IEnumerator Preview()
         {
+            yield return null; // Start has now applied any requested lobby mode.
+            if(internetTest)for(int i=0;i<600&&(net==null||!net.Connected);i++)yield return null;
             for(int i=0;i<28;i++)yield return null;
             ScreenCapture.CaptureScreenshot(Path.Combine(Environment.GetEnvironmentVariable("KICKBACK_CHECKS")??Application.persistentDataPath,"FirstFrame.png"));
         }

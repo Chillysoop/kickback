@@ -83,6 +83,7 @@ namespace Kickback
                 yard.Strike(p,r,player,arm);
             };
         }
+        void OnApplicationQuit(){net?.Dispose();}
         void OnDestroy()
         {
             net?.Dispose();
@@ -269,7 +270,7 @@ namespace Kickback
             if(testing){TrialFrame();return;}
             if(GetKeyDown(F11))Screen.fullScreen=!Screen.fullScreen;
             if(GetKeyDown(F12))ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(Application.persistentDataPath,"Kickback-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".png"));
-            if(GetKeyDown(M))guns.Muted=!guns.Muted;
+            if(!lobby&&GetKeyDown(M))guns.Muted=!guns.Muted;
             if(lobby||online){OnlineUpdate();return;}
             if(menu){ Idle(Min(Time.unscaledDeltaTime,.05f));return; }
             if(GetKeyDown(Escape)||GetKeyDown(F1))SetPause(!paused);
@@ -336,13 +337,14 @@ namespace Kickback
         {
             ground.Flush();
             renderPos=Vector2.Lerp(previous,motor.Pos,lag/Tick);
+            Motor shown=PredictDisplay(dt,ref renderPos);
             CameraStep(dt);
             if(!testing&&!menu&&!online)
             {
                 Vector2 target=(Vector2)eye.ScreenToWorldPoint(reticle)-renderPos-V(0,.12f);
                 if(target.sqrMagnitude>.001f)aim=target.normalized;
             }
-            pilot.Pose(motor,ascent&&flightLost?V(0,0):renderPos,aim,guns.Weapon,guns.Flash,brake,simTime,dt);
+            PresentPilot(shown,dt);
             yard.Render(eye.transform.position,view,simTime,motor,!menu&&Remaining>0&&ground.Limit<Ground.Length);
             if(ascent)skyArt.Render(altitude,simTime);
         }

@@ -7,16 +7,18 @@ namespace Kickback
     public sealed partial class Playground
     {
         Texture2D shiftSign, lobbySign, shiftDark, shiftHot;
-        readonly float[] shiftLight = { 1,0,0,0,0,0 };
+        readonly float[] shiftLight = { 1,0,0,0,0,0,0 };
         static readonly string[] shiftNames = { "START RUN", "ONLINE CO-OP", "SKYWARD", "FREE PRACTICE", "QUIT" };
         static readonly int[] shiftAction = { 0,3,4,1,2 };
         int shiftChoice, shiftLatch=-1;
         Vector2 shiftPointer;
         int panelState=-1;
-        string roomAddress="", roomPin="", roomHint="";
+        string roomAddress="", roomPin="", roomHint="", typedCode="";
+        bool localNetwork, openingHost;
+        float copiedUntil;
         string copiedAddress="";
         GUIStyle addressStyle;
-        const string AddressControl = "RedlineHostAddress", PinControl="RedlineInvite";
+        const string AddressControl = "RedlineHostAddress", PinControl="RedlineInvite", CodeControl="RedlineCode";
 
         void FreeShiftMenu()
         {
@@ -28,6 +30,40 @@ namespace Kickback
 
         void ShiftMenu() => ShiftPanel(false);
         void LobbyMenu() => ShiftPanel(true);
+
+        // Both typed and pasted codes follow the transport's validation rules.
+        static string DisplayCode(string code)
+        {
+            if (string.IsNullOrEmpty(code))return "";
+            return code.Length==10 ? code.Insert(5,"-") : code;
+        }
+        bool JoinByCode(string raw)
+        {
+            if(string.IsNullOrWhiteSpace(raw) || !RoomRelay.TryCode(raw,out string code))
+            {
+                roomHint="Enter the ten characters from the host's room code.";
+                return false;
+            }
+            typedCode=DisplayCode(code);
+            shiftLatch=-1;roomHint=netError="";
+            GUI.FocusControl(null);
+            openingHost=false;
+            JoinOnlineRoom(code);
+            return true;
+        }
+        bool CopyEnabled => net!=null && net.Connected &&
+            (!net.IsOnlineRoom || !string.IsNullOrWhiteSpace(net.RoomCode));
+        void CopyRoom()
+        {
+            if(!CopyEnabled)return;
+            if(net.IsOnlineRoom)
+            {
+                GUIUtility.systemCopyBuffer=DisplayCode(net.RoomCode);
+                copiedAddress="Room code copied.";
+            }
+            else CopyInvite();
+            copiedUntil=Time.unscaledTime+3;
+        }
 
         // Offer an address on the host's own network, with no public IP lookup.
         // Guests on a different route can still enter an address by hand.
@@ -92,15 +128,22 @@ namespace Kickback
             return true;
         }
 
-        enum Board { Home, Direct, Host, Client }
-        const int BackKey=5, LaunchKey=3;
+        enum Board { Home, Internet, Direct, Host, Client }
+        const int BackKey=5, LaunchKey=3, ModeKey=6;
         static Rect SwitchRect(Board board,int id)
         {
             if(board==Board.Home)return new Rect(40,270+45*id,420,40);
             if(id==BackKey)return new Rect(40,440,420,49);
-            if(board==Board.Direct)
+            if(board==Board.Direct || board==Board.Internet)
             {
+                if(id==ModeKey)return new Rect(329,167,131,45);
                 if(id<2)return new Rect(40+214*id,245,206,48);
+                if(board==Board.Internet)
+                {
+                    if(id==2)return new Rect(40,329,286,48);
+                    if(id==3)return default;
+                    return new Rect(334,329,126,48);
+                }
                 if(id==2)return new Rect(40,329,216,48);
                 if(id==3)return new Rect(264,329,80,48);
                 return new Rect(352,329,108,48);
@@ -118,23 +161,44 @@ namespace Kickback
             Event.current.Use();
             GUI.FocusControl(null);
             if(board==Board.Home) ChooseShift(shiftAction[id]);
+            else if(id==ModeKey)
+            {
+                localNetwork=!localNetwork;
+                roomHint=netError="";
+            }
             else if(id==BackKey)
             {
                 LeaveRoom();
-                if(board!=Board.Direct)lobby=true;
+                openingHost=false;
+                if(board!=Board.Internet)lobby=true;
+                if(board==Board.Direct)localNetwork=false;
             }
             else if(board==Board.Host)
             {
-                if(id==2) CopyInvite();
+                if(!net.Connected)return;
+                if(id==2) CopyRoom();
                 else if(id==LaunchKey && net.CanStart) StartRoom();
                 else if(id==0 || id==1) net.SetSkyward(id==1);
             }
             else if(board==Board.Client && net.Connected && id==LaunchKey)
                 net.SetReady(!net.Ready);
-            else if(board==Board.Direct)
+            else if(board==Board.Internet || board==Board.Direct)
             {
                 roomHint="";
-                if(id==0) HostRoom();
+                if(id==0)
+                {
+                    openingHost=true;
+                    if(board==Board.Direct) HostLanRoom();
+                    else HostRoom();
+                }
+                else if(board==Board.Internet)
+                {
+                    if(!JoinByCode(id==1?GUIUtility.systemCopyBuffer:typedCode))
+                    {
+                        shiftChoice=2;
+                        GUI.FocusControl(CodeControl);
+                    }
+                }
                 else if(id==1)
                 {
                     if(!PasteInvite())roomHint="Copy the host's invite first, including # and the PIN.";
@@ -158,18 +222,26 @@ namespace Kickback
             float s=Min(sw/1536f,sh/864f);
             float left=sw*.023f, top=sh*.203f;
             var e=Event.current;
-            var board=!online ? Board.Home : net==null ? Board.Direct : net.IsHost ? Board.Host : Board.Client;
+            var board=!online ? Board.Home :
+                net==null ? localNetwork ? Board.Direct : Board.Internet :
+                (net.IsHost || openingHost) ? Board.Host : Board.Client;
             bool host=board==Board.Host;
             bool staging=host || board==Board.Client;
-            bool disabledLaunch=staging && (host ? !net.CanStart : !net.Connected);
-            bool IsField(int id)=>board==Board.Direct && (id==2 || id==3);
-            bool editing=board==Board.Direct && (GUI.GetNameOfFocusedControl()==AddressControl ||
+            bool entry=board==Board.Direct || board==Board.Internet;
+            bool byCode=board==Board.Internet || staging && net.IsOnlineRoom;
+            bool Disabled(int id)=>staging && id!=BackKey &&
+                (!net.Connected || host && (id==LaunchKey && !net.CanStart || id==2 && !CopyEnabled));
+            bool IsField(int id)=>entry && (id==2 || board==Board.Direct && id==3);
+            string fieldName=board==Board.Internet?CodeControl:AddressControl;
+            bool editing=entry && (GUI.GetNameOfFocusedControl()==fieldName ||
                 GUI.GetNameOfFocusedControl()==PinControl);
-            int count=online ? 6 : 5;
+            int count=entry ? 7 : staging ? 6 : 5;
             Vector2 mouse=Input.mousePosition;
             if(panelState!=(int)board)
             {
                 panelState=(int)board;
+                if(!staging) openingHost=false;
+                if(board==Board.Home)localNetwork=false;
                 shiftChoice=host ? 2 : board==Board.Client ? LaunchKey : board==Board.Home && shiftChoice==1 ? 1 : 0;
                 shiftPointer=mouse;
                 shiftLatch=-1; roomHint=copiedAddress="";
@@ -179,7 +251,7 @@ namespace Kickback
             var local=V(mouse.x/scale-left,sh-mouse.y/scale-top)/s;
             int hover=-1;
             for(int i=0;i<count;i++) if(SwitchRect(board,i).Contains(local))hover=i;
-            if(disabledLaunch && hover==LaunchKey) hover=-1;
+            if(hover>=0 && Disabled(hover)) hover=-1;
             if(mouse!=shiftPointer)
             {
                 shiftPointer=mouse;
@@ -188,6 +260,11 @@ namespace Kickback
             string focus=null;
             bool paste=(e.type==EventType.KeyDown && e.keyCode==KeyCode.V && (e.control||e.command)) ||
                        (e.type==EventType.ExecuteCommand && e.commandName=="Paste");
+            if(board==Board.Internet && paste)
+            {
+                JoinByCode(GUIUtility.systemCopyBuffer);
+                e.Use();return;
+            }
             if(board==Board.Direct && paste)
             {
                 if(PasteInvite()){e.Use();return;}
@@ -199,6 +276,7 @@ namespace Kickback
                 if(online && key==KeyCode.Escape){UseSwitch(board,BackKey);return;}
                 if(key==KeyCode.Return || key==KeyCode.KeypadEnter || (!editing && key==KeyCode.Space))
                 {
+                    if(Disabled(shiftChoice)){e.Use();return;}
                     UseSwitch(board,editing ? 4 : shiftChoice);
                     return;
                 }
@@ -208,9 +286,9 @@ namespace Kickback
                 if(step!=0)
                 {
                     do shiftChoice=(shiftChoice+step+count)%count;
-                    while(SwitchRect(board,shiftChoice).width<1 || disabledLaunch && shiftChoice==LaunchKey);
+                    while(SwitchRect(board,shiftChoice).width<1 || Disabled(shiftChoice));
                     shiftLatch=-1;
-                    if(IsField(shiftChoice)) focus=shiftChoice==2 ? AddressControl : PinControl;
+                    if(IsField(shiftChoice)) focus=shiftChoice==2 ? fieldName : PinControl;
                     GUI.FocusControl(null);
                     e.Use();
                 }
@@ -232,7 +310,7 @@ namespace Kickback
                 if (accept) UseSwitch(board,hover); else e.Use();
                 return;
             }
-            if (e.type!=EventType.Repaint && board!=Board.Direct) return;
+            if (e.type!=EventType.Repaint && !entry) return;
             if (!shiftDark)
             {
                 shiftDark=ShiftPaint.Key(false);
@@ -262,7 +340,7 @@ namespace Kickback
             GUI.matrix=old*Matrix4x4.TRS(new Vector3(left,top,0),Quaternion.identity,new Vector3(s,s,1));
             GUI.color=Color.white;
             GUI.DrawTexture(new Rect(0,0,500,556),online ? lobbySign : shiftSign);
-            if (board==Board.Direct)
+            if (entry)
             {
                 // Always issue the field first, including non-paint events, so
                 // focus, selection and clipboard input have a stable control ID.
@@ -280,32 +358,39 @@ namespace Kickback
                     Box(rect.x,rect.y,rect.width,rect.height,active ? cyan : (Color)C(0x657477));
                     Box(rect.x+1.5f,rect.y+1.5f,rect.width-3,rect.height-3,C(0x101b20));
                     float pixels=s*scale;
-                    addressStyle.fontSize=Max(1,RoundToInt((id==2?17:21)*pixels));
+                    addressStyle.fontSize=Max(1,RoundToInt((byCode?23:id==2?17:21)*pixels));
                     var field=new Rect((left+(rect.x+11)*s)*scale,(top+(rect.y+3)*s)*scale,
                         (rect.width-22)*pixels,(rect.height-6)*pixels);
                     var mat=GUI.matrix; GUI.matrix=Matrix4x4.identity;
                     GUI.color=Color.white;
                     GUI.SetNextControlName(name);
-                    var result=GUI.TextField(field,value,id==2?255:4,addressStyle);
+                    var result=GUI.TextField(field,value,byCode?24:id==2?255:4,addressStyle);
                     GUI.matrix=mat;
+                    if(byCode && value!=result)result=result.ToUpperInvariant();
                     if(id==3)
                         for(int i=result.Length-1;i>=0;i--)
                             if(result[i]<'0' || result[i]>'9')result=result.Remove(i,1);
                     if(value!=result){roomHint="";netError="";}
                     return result;
                 }
-                var address=Field(2,AddressControl,roomAddress);
-                if(address!=roomAddress && ParseInvite(address))
+                if(byCode) typedCode=Field(2,CodeControl,typedCode);
+                else
                 {
-                    GUI.FocusControl(null);shiftChoice=4;
+                    var address=Field(2,AddressControl,roomAddress);
+                    if(address!=roomAddress && ParseInvite(address))
+                    {
+                        GUI.FocusControl(null);shiftChoice=4;
+                    }
+                    else roomAddress=address;
+                    roomPin=Field(3,PinControl,roomPin);
                 }
-                else roomAddress=address;
-                roomPin=Field(3,PinControl,roomPin);
                 if(focus!=null)GUI.FocusControl(focus);
                 if(e.type!=EventType.Repaint){GUI.matrix=old;return;}
-                if(GUI.GetNameOfFocusedControl()!=AddressControl && roomAddress.Length==0)
+                if(byCode && GUI.GetNameOfFocusedControl()!=CodeControl && typedCode.Length==0)
+                    Print(52,353,"Enter room code",mono,19,254,C(0x9aa8ae));
+                if(!byCode && GUI.GetNameOfFocusedControl()!=AddressControl && roomAddress.Length==0)
                     Print(52,353,"IP or hostname",mono,17,188,C(0x9aa8ae));
-                if(GUI.GetNameOfFocusedControl()!=PinControl && roomPin.Length==0)
+                if(!byCode && GUI.GetNameOfFocusedControl()!=PinControl && roomPin.Length==0)
                     Print(278,353,"----",mono,21,55,C(0x9aa8ae));
             }
             Print(86,126,"REDLINE REFINERY",mono,18,200,C(0xc1c2b1));
@@ -317,20 +402,34 @@ namespace Kickback
             Round(427,125,2,C(0xffeb9b));
             if(online)
             {
-                Print(42,189,staging?"SQUAD ROOM":"ONLINE CO-OP",strong,49,274,amber);
-                Box(331,166,129,48,ink);
-                Box(331,166,129,1,C(0x080d12));
-                string badge=host?"PIN "+net.Pin:staging && net.Connected?"P"+(net.Self+1)+" / YOU":"TCP 47638";
-                Print(345,190,badge,mono,19,105,staging?cyan:silver);
-                if(board==Board.Direct)
+                bool codeBadge=host && byCode;
+                Print(42,189,staging?"SQUAD ROOM":byCode?"ONLINE CO-OP":"LAN CO-OP",strong,
+                    codeBadge?41:49,codeBadge?188:274,amber);
+                if(codeBadge)
                 {
-                    Print(42,312,"HOST ADDRESS",mono,17,210,silver);
-                    Print(267,312,"PIN",mono,17,78,silver);
+                    Box(245,156,215,65,C(0x0a151a));
+                    Box(245,219,215,2,C(0x455356));
+                    Box(245,156,3,63,CopyEnabled?cyan:amber);
+                    Print(262,171,"ROOM CODE",mono,15,175,silver);
+                    Print(261,198,CopyEnabled?DisplayCode(net.RoomCode):"----- -----",mono,27,188,cyan);
+                }
+                else if(staging)
+                {
+                    Box(331,166,129,48,ink);
+                    Box(331,166,129,1,C(0x080d12));
+                    string badge=host?"PIN "+net.Pin:net.Connected?"P"+(net.Self+1)+" / YOU":byCode?"ONLINE":"LAN";
+                    Print(345,190,badge,mono,19,105,cyan);
+                }
+                if(entry)
+                {
+                    Print(42,312,byCode?"ROOM CODE":"HOST ADDRESS",mono,17,210,silver);
+                    if(!byCode)Print(267,312,"PIN",mono,17,78,silver);
                     string warning=string.IsNullOrEmpty(roomHint)?netError:roomHint;
                     if(!string.IsNullOrEmpty(warning))
                         Print(42,396,warning,body,17,415,C(0xffaf95));
+                    else if(byCode)Print(42,396,"Press Ctrl+V to join with a copied room code.",body,18,416,white);
                     else Print(42,396,"Press Ctrl+V to join with a copied invite.",body,18,416,white);
-                    Print(42,419,"Use the same LAN or connect to a shared private VPN.",body,17,416,silver);
+                    Print(42,419,byCode?"Host a room to get a code for your crew.":"Connect on your local network over TCP 47638.",body,17,416,silver);
                 }
                 else
                 {
@@ -355,9 +454,11 @@ namespace Kickback
                         Print(x+41,313,status,mono,14,52,!occupied?silver:voted?cyan:amber);
                         if(net.Self==j)Box(x,331,98,2,paint);
                     }
-                    string info=host ? copiedAddress!=""?copiedAddress : net.CanStart?"All pilots ready.":mask==1?
-                        "Invite a pilot on your LAN or VPN.":"Waiting for pilots to ready up." :
-                        !net.Connected?"Checking the host address and PIN.":net.Ready?
+                    string info=host ? !net.Connected ? byCode?"Opening internet room...":"Opening LAN room..." :
+                        copiedAddress!="" && Time.unscaledTime<copiedUntil ? copiedAddress :
+                        net.CanStart?"All pilots ready.":mask==1?
+                        byCode?"Send the code to your crew.":"Share your LAN invite.":"Waiting for pilots to ready up." :
+                        !net.Connected?byCode?"Joining the internet room...":"Checking the host address and PIN.":net.Ready?
                         "Ready. Waiting for the host to launch.":"Select Ready when you're set.";
                     Print(42,358,info,body,18,host?257:416,white);
                 }
@@ -366,7 +467,7 @@ namespace Kickback
             {
                 var key=SwitchRect(board,i);
                 if(key.width<=0 || IsField(i))continue;
-                bool disabled=disabledLaunch && i==LaunchKey;
+                bool disabled=Disabled(i);
                 bool pressed=shiftLatch==i && hover==i;
                 bool lit=editing && hover>=0 && !IsField(hover) ? hover==i :
                     IsField(shiftChoice) ? i==4 : shiftChoice==i;
@@ -391,8 +492,9 @@ namespace Kickback
                 }
                 if(online && key.width<420)
                 {
-                    string compact=level ? i==0?"01   CAMPAIGN":"02   SKYWARD" :
-                        host?"COPY INVITE":i==0?"HOST ROOM":i==1?"PASTE & JOIN":"JOIN";
+                    string compact=i==ModeKey ? byCode?"LAN MODE":"INTERNET" :
+                        level ? i==0?"01   CAMPAIGN":"02   SKYWARD" :
+                        host?byCode?"COPY CODE":"COPY INVITE":i==0?byCode?"HOST ROOM":"HOST LAN":i==1?"PASTE & JOIN":"JOIN";
                     float cx=key.x+key.width*.079f;
                     if(level)
                     {
@@ -400,14 +502,14 @@ namespace Kickback
                         Round(cx,mid,4.25f,selected ? cyan : C(0x506069));
                         if(selected)Box(key.x+5,key.yMax-4,key.width-10,2,cyan);
                     }
-                    else if(i==0 || i==4) Chevron(cx-4,mid,icon,.72f);
+                    else if(i==0 || i==4 || i==ModeKey) Chevron(cx-4,mid,icon,.72f);
                     else
                     {
                         Box(cx-6,mid-7,9,11,icon);
                         Box(cx-3,mid-4,10,12,Color.Lerp(coal,amber,k));
                         Box(cx-2,mid-3,8,10,icon);
                     }
-                    Print(key.x+key.width*.195f,mid,compact,strong,level?20:22,key.width*.765f,text);
+                    Print(key.x+key.width*.195f,mid,compact,strong,i==ModeKey?17:level?20:22,key.width*.765f,text);
                     continue;
                 }
                 if(online && i==BackKey)
@@ -458,7 +560,7 @@ namespace Kickback
                     host?"BEGIN RUN":net.Ready?"STAND DOWN":"READY";
                 Print(122+4*k,mid,caption,strong,online?25:23,230,text);
                 if(!online && i==2)Print(277,mid,"LEVEL 02",mono,16,99,icon);
-                if(host && i==LaunchKey)
+                if(host && net.Connected && i==LaunchKey)
                 {
                     int voted=0,total=0;
                     for(int bit=1;bit<16;bit*=2)

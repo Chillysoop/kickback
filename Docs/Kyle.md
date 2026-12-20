@@ -12,10 +12,16 @@ You can play without installing Git or Unity. Collaborating on the code also req
 
 ## Meet in the squad room
 
-* Connect both PCs to the same trusted LAN or private mesh VPN. If you are in separate homes, make sure the PCs can reach each other on the shared private network first.
-* **Host** opens **Online Co-op → Host Room**. Pick **01 Campaign** for both levels or **02 Skyward** to start the climb. Click **Copy Invite** and share privately. The invite combines a suggested address and a four-digit PIN.
-* **Guests** copy the invite, open **Online Co-op** and press **Ctrl+V** or **Paste & Join**. Check your starting level, then select **Ready**. You can select **Stand Down** to withdraw.
-* **Host** selects **Begin Run** when all guests are ready. Changing the level clears guest votes. The host stays in the game. To exit, press **Esc**, then **Enter**. Leaving as host ends the session for everyone.
+Use the same build on 2–4 PCs. You can play from separate homes with just a room code. You don’t need a VPN, an IP address or any router changes.
+
+1. **Host** opens **Online Co-op → Host Room**. Pick **01 Campaign** for both levels or **02 Skyward** to start the climb. Wait for the ten-character **Room Code**, click **Copy Code** and send it privately. Anyone with the code can try to join.
+2. **Guests** copy the code, open **Online Co-op** and press **Ctrl+V** or select **Paste & Join**. To type it, enter the **Room Code** and press **Enter** or click **Join**. The hyphen is optional.
+3. **Guests** check the starting level and select **Ready**. Select **Stand Down** to withdraw. Changing the level clears guest votes.
+4. **Host** selects **Begin Run** once at least one guest has joined and all guests are ready. To exit during play, press **Esc**, then **Enter**. Leaving as host ends the session for everyone.
+
+## Optional direct LAN play
+
+On a shared trusted LAN or private mesh VPN, everyone can choose **Online Co-op → LAN Mode**. The host selects **Host LAN → Copy Invite** and shares the address and four-digit PIN privately. Guests copy the full invite and select **Paste & Join** or press **Ctrl+V**. Ready up as above. Select **Internet** to return to room codes.
 
 ## First flight
 
@@ -23,7 +29,9 @@ Start with the rifle. Aim at the ground with the rocket launcher to open a tunne
 
 ## Troubleshooting
 
-**No connection** — Direct play needs a reachable host on TCP 47638. The invite prefers a Tailscale or ZeroTier address, then LAN, then the computer name. If the wrong adapter was selected, enter the host’s reachable address and PIN manually. The PIN controls admission. Traffic is unencrypted. Use a trusted network. There is no relay or automatic router configuration.
+**Room won’t open or join** — Internet rooms use the public [Spark](https://spark.boqsc.eu/) relay. Delays and outages are possible. Check that the host is still in the squad room and everyone is using the current code in Internet mode. If the relay is unavailable, try again later or use LAN Mode on a shared network.
+
+**LAN connection failed** — Direct play needs a reachable host on TCP 47638. The invite prefers a Tailscale or ZeroTier address, then LAN, then the computer name. If it picked the wrong adapter, enter the reachable **Host Address** and **PIN** manually and select **Join**. Direct LAN traffic is unencrypted. Use a trusted network.
 
 **Someone missed launch** — Create a new room. Late join and reconnect are unavailable.
 

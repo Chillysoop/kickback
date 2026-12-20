@@ -16,7 +16,7 @@ namespace Kickback
         public bool JumpPressed, JumpHeld, Jet, Brake, Fire, FirePressed;
     }
 
-    // TCP carries an ordered command stream. The simulation consumes the exact
+    // Both transports carry an ordered stream. The simulation consumes the exact
     // same single-precision values on every machine, including the host.
     // Callers own one instance per session and drive all state from the game
     // thread. DNS and connect run asynchronously without any game callbacks.
@@ -24,6 +24,9 @@ namespace Kickback
     {
         public const int Port = 47638;
         public string BuildId = "", Pin = "";
+        public bool IsOnlineRoom => relay!=null;
+        public string RoomCode { get; private set; } = "";
+        public float RttSeconds => relay?.RttSeconds ?? 0f;
         public bool IsHost { get; private set; }
         public bool Connected { get; private set; }
         public bool Started { get; private set; }
@@ -48,13 +51,16 @@ namespace Kickback
         sealed class Link
         {
             public readonly Socket socket;
-            public readonly byte[] rx=new byte[Bytes*32], tx=new byte[Bytes*96];
+            public readonly int peer;
+            public readonly byte[] rx=new byte[Bytes*32], tx;
             public byte[] proof;
             public int used, first, last;
             public bool ready, dead;
             public double received=Now, sent=Now;
+            public Link(int id) { peer=id; }
             public Link(Socket s)
             {
+                tx=new byte[Bytes*96];
                 socket=s;
                 s.Blocking=false;
                 s.NoDelay=true;
@@ -73,6 +79,7 @@ namespace Kickback
         int localCheck, remoteCheck;
         string drift;
         readonly byte[] packet=new byte[Bytes];
+        RoomRelay relay;
         Socket listener, connecting;
         IAsyncResult resolving, dialing;
         IPAddress[] addresses;
@@ -90,24 +97,73 @@ namespace Kickback
             return (value%10000).ToString("D4",System.Globalization.CultureInfo.InvariantCulture);
         }
 
-        bool Prepare()
+        bool Prepare(string room=null)
         {
             Dispose();
             Error="";
-            if (!string.IsNullOrEmpty(Pin) && (Pin.Length!=4 || Array.Exists(Pin.ToCharArray(), c=>c<'0'||c>'9')))
+            if(room!=null && room.Length==0)
+            {
+                Error="Enter a room code.";
+                return false;
+            }
+            if (room==null && !string.IsNullOrEmpty(Pin) && (Pin.Length!=4 || Array.Exists(Pin.ToCharArray(), c=>c<'0'||c>'9')))
             {
                 Error="Enter a four-digit room code.";
                 return false;
             }
             using var hash=SHA256.Create();
             build=hash.ComputeHash(Encoding.UTF8.GetBytes(BuildId ?? ""));
-            key=Encoding.ASCII.GetBytes(string.IsNullOrEmpty(Pin) ? "-" : Pin);
+            key=Encoding.UTF8.GetBytes(room ?? (string.IsNullOrEmpty(Pin) ? "-" : Pin));
             for(int i=0;i<4;i++) latest[i]=Idle;
             return true;
         }
 
         public void Host() => Listen(false);
         public void HostLoopback() => Listen(true);
+        public void HostOnline(string code) => OpenRoom(code,true);
+        public void JoinOnline(string code) => OpenRoom(code,false);
+
+        void OpenRoom(string code,bool host)
+        {
+            code=(code??"").Trim();
+            if(!Prepare(code))return;
+            IsHost=host;
+            RoomCode=code;
+            deadline=Now+35;
+            try {relay=new RoomRelay(code,host);}
+            catch(Exception) {Fail("Could not connect to the online room.");}
+        }
+
+        bool PollRoom()
+        {
+            relay.Pump();
+            var error=relay.Error;
+            if(!string.IsNullOrEmpty(error)){Fail(error);return false;}
+            if(!relay.Connected)
+            {
+                if(Connected || links[0]!=null)Fail("Online room disconnected.");
+                else if(Now>deadline)Fail("Online room timed out. Check the code and retry.");
+                return false;
+            }
+            if(!IsHost)
+            {
+                // Joining the relay does not yet admit the guest to the lobby.
+                links[0]??=new Link(0);
+                return true;
+            }
+            if(!Connected) {Self=0;Mask=ReadyMask=1;Connected=true;}
+            for(int i=0;i<4;i++)
+            {
+                int id=relay.TakeOpened();
+                if(id<=0)break;
+                if(Started || relay.Closed(id)){relay.Close(id);continue;}
+                bool known=false;
+                for(int seat=1;seat<4;seat++) if(links[seat]?.peer==id)known=true;
+                if(!known)Admit(new Link(id));
+            }
+            return true;
+        }
+
         void Listen(bool local)
         {
             if(!Prepare())return;
@@ -220,7 +276,7 @@ namespace Kickback
         }
 
         // A per-connection challenge prevents reusing a recorded join request.
-        // The short PIN is a casual room code. Gameplay traffic is unencrypted.
+        // Direct connections use the PIN. Online rooms use the complete code.
         byte[] Proof(byte[] challenge)
         {
             using var h=new HMACSHA256(key);
@@ -241,21 +297,24 @@ namespace Kickback
                 try
                 {
                     s=listener.Accept();
-                    var p=new Link(s);
-                    int seat=1;
-                    while(seat<4 && links[seat]!=null)seat++;
-                    if(seat==4) {Reject(p,Rejection.Full);Close(s);continue;}
-                    Header(Kind.Challenge);
-                    Buffer.BlockCopy(build,0,packet,8,32);
-                    var nonce=new byte[24];
-                    using(var random=RandomNumberGenerator.Create()) random.GetBytes(nonce);
-                    Buffer.BlockCopy(nonce,0,packet,40,24);
-                    p.proof=Proof(packet);
-                    links[seat]=p;
-                    Send(p);
+                    Admit(new Link(s));
                 }
                 catch (SocketException) {Close(s);return;}
             }
+        }
+        void Admit(Link p)
+        {
+            int seat=1;
+            while(seat<4 && links[seat]!=null)seat++;
+            if(seat==4) {Reject(p,Rejection.Full);CloseLink(p);return;}
+            Header(Kind.Challenge);
+            Buffer.BlockCopy(build,0,packet,8,32);
+            var nonce=new byte[24];
+            using(var random=RandomNumberGenerator.Create()) random.GetBytes(nonce);
+            Buffer.BlockCopy(nonce,0,packet,40,24);
+            p.proof=Proof(packet);
+            links[seat]=p;
+            Send(p);
         }
         void Reject(Link p,Rejection reason)
         {
@@ -284,6 +343,12 @@ namespace Kickback
         void Send(Link p)
         {
             if(p==null || p.dead)return;
+            if(relay!=null)
+            {
+                if(relay.Send(p.peer,packet,0,Bytes))p.sent=Now;
+                else p.dead=true;
+                return;
+            }
             if(p.last+Bytes>p.tx.Length)
             {
                 if(p.first<Bytes){p.dead=true;return;}
@@ -296,16 +361,24 @@ namespace Kickback
         }
         void Broadcast()
         {
+            // Only sealed runs have an identical recipient set. Handshake and
+            // lobby data always go to an individual transport peer.
+            if(relay!=null && Started && Mask!=1 && relay.Send(-1,packet,0,Bytes))
+            {
+                double sent=Now;
+                for(int i=1;i<4;i++) if(links[i]?.ready==true)links[i].sent=sent;
+                return;
+            }
             for(int i=1;i<4;i++) if(links[i]?.ready==true) Send(links[i]);
         }
         // A ready vote is bound to this choice of starting level. A late
         // message from the previous selection cannot launch a different run.
         public void SetSkyward(bool skyward)
         {
-            if(!IsHost || !Connected || Started || skyward==Skyward)return;
+            if(!IsHost || (!Connected && !IsOnlineRoom) || Started || skyward==Skyward)return;
             Skyward=skyward;
             lobbyRevision++;
-            ReadyMask=1;
+            ReadyMask=Mask&1;
             Roster();
         }
         public void SetReady(bool ready)
@@ -336,7 +409,20 @@ namespace Kickback
 
         void Receive(Link p,int seat)
         {
-            try
+            if(relay!=null)
+            {
+                int initial=p.used;
+                for(int i=0;i<32 && p.used<p.rx.Length;i++)
+                {
+                    int space=p.rx.Length-p.used;
+                    int n=relay.Read(p.peer,p.rx,p.used,space);
+                    if(n<0 || n>space){p.dead=true;return;}
+                    if(n==0)break;
+                    p.used+=n;
+                }
+                if(initial==p.used){p.dead=relay.Closed(p.peer);return;}
+            }
+            else try
             {
                 if(!p.socket.Poll(0,SelectMode.SelectRead))return;
                 int n=p.socket.Receive(p.rx,p.used,p.rx.Length-p.used,SocketFlags.None,out var code);
@@ -366,7 +452,7 @@ namespace Kickback
                     }
                     else if(p.ready && kind==Kind.Ready && data[offset+8]<=1)
                     {
-                        // The socket is authoritative for the seat. Ignore a
+                        // The connection is authoritative for the seat. Ignore a
                         // late vote racing a launch or a changed destination.
                         if(!Started && GetInt(data,offset+12)==lobbyRevision)
                         {
@@ -449,9 +535,15 @@ namespace Kickback
         }
         bool ProtocolError() {Fail("Invalid game data from host.");return false;}
 
+        void CloseLink(Link link)
+        {
+            if(link==null)return;
+            if(relay!=null)relay.Close(link.peer);
+            else Close(link.socket);
+        }
         void Drop(int seat)
         {
-            Close(links[seat]?.socket);
+            CloseLink(links[seat]);
             links[seat]=null;latest[seat]=Idle;
             if((Mask&(1<<seat))!=0)
             {
@@ -464,12 +556,16 @@ namespace Kickback
         public void Poll()
         {
             if(drift!=null){Fail(drift);return;}
-            if(!IsHost && links[0]==null)
+            if(relay!=null)
+            {
+                if(!PollRoom())return;
+            }
+            else if(!IsHost && links[0]==null)
             {
                 if(resolving!=null || addresses!=null)Connect();
                 return;
             }
-            if(listener!=null)
+            else if(listener!=null)
             {
                 try {Accept();}
                 catch (SocketException) {Fail("The lobby listener stopped.");return;}
@@ -478,10 +574,10 @@ namespace Kickback
             {
                 var p=links[i];
                 if(p==null)continue;
-                Flush(p);
+                if(relay==null)Flush(p);
                 if(!p.dead)Receive(p,i);
                 if(links[i]!=p)return;
-                if(p.dead || Now-p.received>(p.ready?15:6))
+                if(p.dead || Now-p.received>(p.ready || IsOnlineRoom ? 15:6))
                 {
                     if(!IsHost){Fail(p.dead ? "Host disconnected." : "Host timed out.");return;}
                     Drop(i);continue;
@@ -498,7 +594,8 @@ namespace Kickback
         public void StartRound()
         {
             if(!CanStart)return;
-            Close(listener);listener=null;
+            if(relay!=null)relay.Seal();
+            else {Close(listener);listener=null;}
             for(int i=1;i<4;i++) if(links[i]!=null && !links[i].ready)Drop(i);
             Started=true;
             Header(Kind.Begin);PackRoom();Broadcast();
@@ -614,8 +711,19 @@ namespace Kickback
         void Fail(string message) {Dispose();Error=message;}
         public void Dispose()
         {
-            Close(listener);Close(connecting);listener=connecting=null;
-            for(int i=0;i<links.Length;i++) {Close(links[i]?.socket);links[i]=null;}
+            if(relay!=null)
+            {
+                relay.Dispose();
+                relay=null;
+            }
+            else
+            {
+                Close(listener);Close(connecting);listener=connecting=null;
+                for(int i=0;i<links.Length;i++)Close(links[i]?.socket);
+            }
+            Array.Clear(links,0,links.Length);
+            RoomCode="";
+            key=null;
             addresses=null;resolving=dialing=null;
             IsHost=Connected=Started=rosterChanged=false;
             Mask=Pending=read=write=tick=addressIndex=admitted=0;

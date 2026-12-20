@@ -65,7 +65,7 @@ namespace Kickback
             var p=Crew[i];p.hp=6;p.down=0;p.guard=2.1f;
             p.body.Reset(p.prev=at);p.arm.Clear();p.dir=Vector2.up;
             if(online)targets[i]=p.body;
-            if(!online||i==net.Self){previous=renderPos=at;health=6;hit=0;}
+            if(!online||i==net.Self){ResetPrediction();previous=renderPos=at;health=6;hit=0;}
         }
         void FlightHit(int i,Vector2 incoming)
         {

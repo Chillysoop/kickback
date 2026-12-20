@@ -34,6 +34,25 @@ namespace Kickback
         float coyote, buffer, skid, minFloorY;
         bool canCut, empty;
 
+        // Copy the entire controller, including unexpired input edges. Matching
+        // position alone loses buffered jumps and the jetpack release latch.
+        internal void CopyFrom(Motor source)
+        {
+            Speed=source.Speed; Acceleration=source.Acceleration;
+            Brake=source.Brake; AirControl=source.AirControl;
+            SlopeLimit=source.SlopeLimit; SlopeGravity=source.SlopeGravity;
+            Gravity=source.Gravity; JumpHeight=source.JumpHeight;
+            CoyoteTime=source.CoyoteTime; BufferTime=source.BufferTime;
+            ShortJumpFactor=source.ShortJumpFactor; MaxSpeed=source.MaxSpeed; FallSpeed=source.FallSpeed;
+            ClimbSpeed=source.ClimbSpeed; Lift=source.Lift;
+            BurnSeconds=source.BurnSeconds; RefillSeconds=source.RefillSeconds;
+            Pos=source.Pos; Vel=source.Vel; Grounded=source.Grounded;
+            Jetting=source.Jetting; Jumped=source.Jumped; Fuel=source.Fuel;
+            LandSpeed=source.LandSpeed; Normal=source.Normal;
+            coyote=source.coyote; buffer=source.buffer; skid=source.skid;
+            minFloorY=source.minFloorY; canCut=source.canCut; empty=source.empty;
+        }
+
         public void Reset(Vector2 pos)
         {
             Pos = pos;

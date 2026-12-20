@@ -16,6 +16,10 @@ The quick path runs a render-independent smoke test alongside two real Windows p
 * For a player already built elsewhere run `.\Tools\Check-Windows.ps1 -SkipBuild -GamePath 'C:\path\to\player'`. This explicitly trusts the chosen build. It cannot establish that it matches current source.
 * For an interactive change, play the affected section. In solo, use **Skyward** or **Free Practice** to skip the rest. **F12** captures the HUD. Check the room before distributing any networking change.
 
+## Check internet rooms
+
+Run `.\Tools\Check-Windows.ps1 -Internet` to exercise the public Spark relay. This starts two local game clients, creates a temporary room with a random code, joins it, exchanges ready votes and compares seven simulation checkpoints including the mothership. Guest logs include the round-trip time in milliseconds. Add `-Full` to test four players through both levels in real time. The regular checks stay on loopback. These tests can detect relay failures and divergence on one PC. Include a separate playtest from different homes to evaluate each player’s actual connection.
+
 ## Release candidate
 
 ```powershell

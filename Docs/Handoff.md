@@ -1,12 +1,14 @@
 # KICKBACK · Kyle’s handoff
 
-**Skyward build** · [Play on Windows](https://github.com/Chillysoop/kickback/releases/latest/download/Install-KICKBACK.exe) · [Give this prompt to your AI](Kyle-Prompt.md) · [Controls](Controls.md) · [Build and test](Publishing.md)
+**Internet room codes** · [Play on Windows](https://github.com/Chillysoop/kickback/releases/latest/download/Install-KICKBACK.exe) · [Give this prompt to your AI](Kyle-Prompt.md) · [Controls](Controls.md) · [Build and test](Publishing.md)
 
 ## First session
 
+The game and updates are public. A GitHub account is only needed to accept a collaborator invite or contribute code. You can install and play while you wait for access.
+
 1. **Accept the repository invitation.** Sign in to the GitHub account that received it. Check your GitHub notifications or invitation email, verify **Chillysoop/kickback**, open the invitation and accept it. If it’s missing, check whether you already have write access and ask the owner for a fresh invite if needed. Reading this public repo or cloning it alone doesn’t verify collaborator access. [GitHub’s collaborator guide](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/repository-access-and-collaboration/inviting-collaborators-to-a-personal-repository)
 2. **Install the Windows game.** Follow [the desktop and online guide](Kyle.md). Run the unsigned **Install-KICKBACK.exe** once as your regular user. Open the **KICKBACK** shortcut from then on. It checks the build selected by main at startup. An extracted ZIP or a shortcut directly to KICKBACK.exe skips updates.
-3. **Try a squad run.** Both players should reopen the shortcut. Use a shared trusted LAN or mesh VPN with a reachable host on TCP 47638. The host chooses **Online Co-op → Host Room**, selects a starting level and shares **Copy Invite** privately. Guests press **Ctrl+V** in Online Co-op, then **Ready**. The host chooses **Begin Run**. A level change cancels ready votes.
+3. **Try a squad run.** Both players should reopen the desktop shortcut. The host chooses **Online Co-op → Host Room**, picks **01 Campaign** or **02 Skyward**, then selects **Copy Code** and sends it privately. Guests copy the ten-character code, open **Online Co-op** and press **Ctrl+V** or select **Paste & Join**. Each guest selects **Ready**. The host chooses **Begin Run**. Changing levels clears the votes. No VPN, public IP address or port forwarding is needed.
 4. **Get the source** in a development directory, separate from the installed game. Pick the applicable command block. Open the project with Unity **6000.3.27f1** and Windows Build Support, then play `Assets/Redline.unity`.
 
 For a first checkout, run these commands from the parent directory.
@@ -37,9 +39,11 @@ git rev-parse HEAD origin/main
 
 ## Build identity
 
-The handoff release is [windows-1370c3825ec0cbb8](https://github.com/Chillysoop/kickback/releases/tag/windows-1370c3825ec0cbb8). Its full ZIP checksum is `1370c3825ec0cbb8663c94b2d0b65acab70e7b968d199a64a6c92c18f552bd21`. Future releases can supersede this snapshot. Read `git show origin/main:windows.sha256` for the live selection and compare it with `%LOCALAPPDATA%\Kickback\current.txt`. The tracker is the ZIP hash, separate from the Git commit ID. A source change needs a released build and a new pin before it reaches players.
+The handoff release is [windows-96750da3decbe7f6](https://github.com/Chillysoop/kickback/releases/tag/windows-96750da3decbe7f6). Its full ZIP checksum is `96750da3decbe7f69fb133ba022d644a92c022b528c90f76e661cf1a54bc632c`. Future releases can supersede this snapshot. Read `git show origin/main:windows.sha256` for the live selection and compare it with `%LOCALAPPDATA%\Kickback\current.txt`. The tracker is the ZIP hash, separate from the Git commit ID. A source change needs a released build and a new pin before it reaches players.
 
-![The staging room with the two starting levels](Squad.png)
+![The staging room with a sample room code and both starting levels](Squad.png)
+
+The screenshot shows an expired test room. Each new room gets a fresh code.
 
 ## What the team is building
 
@@ -59,13 +63,19 @@ The handoff release is [windows-1370c3825ec0cbb8](https://github.com/Chillysoop/
 | Terrain | `Ground.cs` stores a 16-sample-per-metre field for collision, projectile sweeps and the Canyon shader. `Layout.cs` and `Yard.cs` build the refinery. `SkyRoute.cs` lays out the narrow upper field. |
 | Level flow | `Skyward.cs` transfers the launch site, drives the camera, deaths and checkpoint patrols. `Hostiles.cs`, `Raiders.cs`, `Gunship.cs` and `Mothership.cs` handle combat. |
 | UI and art | `ShiftBoard.cs`, `Switchgear.cs`, `Instruments.cs`, `Pilot.cs`, `Art.cs`, `Assets/Resources` and [art notes](../ArtNotes.md). |
-| Networking | `SquadNet.cs` handles direct TCP, build checks, PIN and readiness. `Squad.cs` runs ordered commands at 60 Hz with two physics ticks each. Use stable slot order. Include new gameplay state in `WorldDigest`. |
+| Networking | `RoomRelay.cs` handles the outbound WebSocket connection and code. `SquadNet.cs` handles both transports, build checks and readiness. `Prediction.cs` gives guests an immediate movement preview. `Squad.cs` runs ordered commands at 60 Hz with two physics ticks each. Use stable slot order. Include new gameplay state in `WorldDigest`. |
 | Verification and delivery | `Trial.cs`, `FlightChecks.cs`, `Assets/Editor`, `Tools/Check-Windows.ps1`, `Launcher/Launcher.cs` and [the release guide](Publishing.md). |
 
-## What still needs field testing
+## Internet rooms
 
-The Skyward release candidate passed the editor physics and weapon suites, a solo ascent including a forced fall and restart, a two-player Skyward room and an accelerated four-player run from the refinery through the mothership. All four recorded matching state at 16 checkpoints, ending at frame 9,524 with 85 defeats and checksum `F1D0731F`. Different inputs or timing can produce other valid scores.
+Both PCs connect outbound to the public [Spark relay](https://spark.boqsc.eu/) over TLS. The service can see connection addresses and gameplay traffic. It receives a hash-derived room name and authenticated game packets. The ten-character code stays in the game until you choose to copy it. Share it only with friends. Anyone with it can attempt to join until launch. Availability and latency depend on the service and route. The host runs the game, so leaving as host ends the session. **LAN Mode** keeps the older direct TCP option for a trusted network.
 
-The Windows prototype supports solo and 2–4 online players, one keyboard and mouse per PC. It has no hosted relay, matchmaking, late joining, reconnect, campaign saving or couch co-op. Session traffic is unencrypted. Test real connections between different homes before drawing conclusions about delay. A local loopback test verifies synchronization on this machine only.
+The guest previews steering, jet thrust, aiming and recoil using the same capsule solver. The shared simulation decides enemy attacks, damage, terrain, respawns and distant explosions. Keep visual corrections out of `WorldDigest`. At higher round-trip times the guest may see a delay before shots hit or a correction after a rocket blast.
 
-For your first playtest, try a rocket rescue near the rising edge and a solo recovery at each checkpoint. Look for snagging on crater lips, overlapping HUD text or a player missing a vote reset. Record the build hash, player count and repeatable steps with each finding. The larger weapon roster, gear pickups, additional bosses and local co-op remain design ideas.
+## Playtest notes
+
+Run `Tools/Check-Windows.ps1` for the fast local check. Add `-Internet` for a live room. The packaged build passed the two-player Skyward relay test at seven checkpoints and the four-player campaign on both loopback and the public relay. All four relay players finished both levels with matching state at 17 checkpoints, including victory at frame 9,971 with 85 defeats and checksum `D7662878`. The three guests measured 424–469 ms round trip early in the run. These are observations from four clients on one Windows PC. The next field test is a session between homes.
+
+For the first run, check the time from accepting the code to entering the room, guest responsiveness, vote resets after a level change and a rocket rescue near the rising edge. Record the build hash, player count, who hosted and repeatable steps for each issue.
+
+The prototype supports solo play and 2–4 online players with one keyboard and mouse per PC. There is no late join, reconnect, public matchmaking, couch co-op or saved campaign. The larger weapon roster, gear pickups and additional bosses remain design ideas.

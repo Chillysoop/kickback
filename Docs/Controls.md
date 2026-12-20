@@ -46,15 +46,17 @@ If you fall or lose all armour, **Pilot Lost** counts down to a return beside a 
 
 ## Online co-op
 
-Use the same build on every PC. Play on a trusted LAN or private mesh VPN with a reachable host on TCP port 47638. Session traffic is unencrypted.
+Use the same build on every PC. Friends in separate homes can join with a room code. No VPN, IP address or router setup is needed.
 
-1. The host picks **Online Co-op → Host Room**, selects **01 Campaign** or **02 Skyward**, then uses **Copy Invite** and shares it privately.
-2. Guests copy the full invite, open **Online Co-op** and press **Ctrl+V** or select **Paste & Join**. Alternatively enter **Host Address** and the four-digit **PIN** and click **Join**. **Tab** moves between controls.
+1. The host picks **Online Co-op → Host Room**, selects **01 Campaign** or **02 Skyward** and waits for the **Room Code**. Select **Copy Code** and share privately. Anyone with the code can try to join.
+2. Guests copy the code, open **Online Co-op** and press **Ctrl+V** or select **Paste & Join**. To type the code, enter its ten characters and press **Enter** or click **Join**. **Tab** moves between controls.
 3. Each guest selects **Ready** in the **Squad Room**. **Stand Down** withdraws that vote. Changing the starting level resets all guest votes. **Begin Run** unlocks for the host once at least one guest has joined and every guest is ready.
 4. Armour bars and edge markers match each pilot’s suit. Terrain and checkpoints are shared. Rockets lift nearby teammates without hurting them.
 5. In a run, **Esc** opens the leave prompt while combat continues. **Enter** confirms and **Esc** cancels. If the host leaves, the session ends.
 
-There is no relay, matchmaking, late join, reconnect, couch co-op or saved progress. See [network setup and troubleshooting](Kyle.md).
+Internet rooms use the public [Spark](https://spark.boqsc.eu/) relay. Delays and outages are possible. There is no matchmaking, late join, reconnect, couch co-op or saved progress.
+
+**Optional LAN play.** On a trusted LAN or private mesh VPN, everyone selects **Online Co-op → LAN Mode**. The host picks **Host LAN → Copy Invite**. Guests use **Paste & Join** or enter the **Host Address** and four-digit **PIN** and click **Join**. Direct play requires a reachable host on TCP 47638 and sends unencrypted traffic. See [network setup and troubleshooting](Kyle.md).
 
 ### Unity project
 
@@ -64,6 +66,6 @@ Under `Assets/Code`, `Playground.cs` coordinates the 120 Hz simulation and camer
 
 * `Layout.cs`, `Ground.cs`, `Yard.cs` and `Art.cs` define terrain, refinery encounters and scenery. `Skyward.cs` and `SkyRoute.cs` handle the vertical stage.
 * `Motor.cs`, `Pilot.cs` and `Arsenal.cs` control movement, poses and weapons. `Hostiles.cs`, `Raiders.cs`, `Gunship.cs` and `Mothership.cs` drive the enemies.
-* `ShiftBoard.cs`, `Instruments.cs` and `Switchgear.cs` draw the menus and HUD. `Squad.cs` and `SquadNet.cs` coordinate online play.
+* `ShiftBoard.cs`, `Instruments.cs` and `Switchgear.cs` draw the menus and HUD. `Squad.cs` and `SquadNet.cs` coordinate multiplayer. `RoomRelay.cs` handles Internet rooms.
 
 **Kickback → Build Windows** runs the physics and weapon tests before writing `Build/KICKBACK.exe`. Set `KICKBACK_BUILD` to override the destination. `Trial.cs` and `FlightChecks.cs` provide `-quickCheck`, `-rangeCheck` and loopback tests using `-testHost` and `-testGuest` with a shared four-digit `KICKBACK_TEST_PIN`. See [publishing](Publishing.md) and [art notes](../ArtNotes.md).

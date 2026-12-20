@@ -1,13 +1,15 @@
 #requires -Version 5.1
 <#
 .SYNOPSIS
-Build and test KICKBACK locally. No upload, install or launcher update.
+Build and test KICKBACK. Network tests use loopback unless -Internet is set.
 .EXAMPLE
 .\Tools\Check-Windows.ps1
 .EXAMPLE
 .\Tools\Check-Windows.ps1 -SkipBuild -GamePath .\Build
 .EXAMPLE
 .\Tools\Check-Windows.ps1 -Full -Package
+.EXAMPLE
+.\Tools\Check-Windows.ps1 -Internet
 #>
 [CmdletBinding()]
 param(
@@ -17,6 +19,7 @@ param(
     [switch] $SkipBuild,
     [switch] $Rebuild,
     [switch] $Full,
+    [switch] $Internet,
     [switch] $Package
 )
 
@@ -142,7 +145,7 @@ function Confirm-KickbackPeers {
 }
 
 $saved = @{}
-foreach ($name in 'KICKBACK_BUILD','KICKBACK_CHECKS','KICKBACK_TEST_PIN','KICKBACK_TEST_FOUR') {
+foreach ($name in 'KICKBACK_BUILD','KICKBACK_CHECKS','KICKBACK_TEST_PIN','KICKBACK_TEST_FOUR','KICKBACK_TEST_CODE') {
     $saved[$name] = [Environment]::GetEnvironmentVariable($name,'Process')
 }
 try {
@@ -194,10 +197,16 @@ try {
     $env:KICKBACK_TEST_PIN = (Get-Random -Minimum 1000 -Maximum 10000).ToString()
     $env:KICKBACK_TEST_FOUR = if ($Full) { 'yes' } else { 'no' }
     $mode = if ($Full) { '-testCourse' } else { '-testSkyward' }
+    if ($Internet) {
+        $env:KICKBACK_TEST_CODE = -join (1..10 | ForEach-Object { 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[(Get-Random -Maximum 32)] })
+        $mode = "-testInternet $mode"
+    }
     $seats = if ($Full) { 4 } else { 2 }
     $size = '-screen-width 960 -screen-height 540 -screen-fullscreen 0'
     Write-Host "Running smoke checks and $seats local players with $mode..."
-    $server = Start-KickbackProcess 'pilot0' $exe "-testHost $mode $size" $GamePath
+    # A hidden window can pause before Quit when a failed connection returns
+    # to the menu. Batch mode lets that final frame and the error exit run.
+    $server = Start-KickbackProcess 'pilot0' $exe "-batchmode -testHost $mode $size" $GamePath
     $quick = Start-KickbackProcess 'quick' $exe "-quickCheck $size" $GamePath
     $peers = @($server)
     $startup = [Diagnostics.Stopwatch]::StartNew()
@@ -205,18 +214,18 @@ try {
         Confirm-KickbackExit $server
         Confirm-KickbackExit $quick
         if ($server.Done -or $startup.Elapsed.TotalSeconds -gt 35) {
-            throw "Loopback host did not start. See $($server.Log)"
+            throw "Test host did not start. See $($server.Log)"
         }
         if ((Test-Path -LiteralPath $server.Log) -and
             (Select-String -LiteralPath $server.Log -Pattern 'Link test waiting' -Quiet -ErrorAction SilentlyContinue)) { break }
         Start-Sleep -Milliseconds 75
     }
     for ($i=1; $i -lt $seats; $i++) {
-        $peers += Start-KickbackProcess "pilot$i" $exe "-testGuest $mode $size" $GamePath
+        $peers += Start-KickbackProcess "pilot$i" $exe "-batchmode -testGuest $mode $size" $GamePath
     }
     if ($Full) {
         $range = Start-KickbackProcess 'range' $exe '-rangeCheck -screen-width 1600 -screen-height 900 -screen-fullscreen 0' $GamePath
-        Wait-KickbackChecks 250
+        if ($Internet) { Wait-KickbackChecks 330 } else { Wait-KickbackChecks 250 }
         $images = @(Get-ChildItem -LiteralPath (Join-Path $logs 'Checks') -Filter '*.png' -File)
         if (!($range.Lines -match '^Captures saved') -or !$images.Count -or ($images | Where-Object { $_.Length -lt 100 })) {
             throw "Range capture failed. See $($range.Log)"
